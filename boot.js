@@ -100,6 +100,7 @@
       window.QUIZ_SUBJECTS = d.subjects;
       window.QUIZ_GRADES = d.grades;
       window.QUIZ_BANK = d.bank;
+      window.QUIZ_LISTEN = d.listen || [];     // 듣기 평가(2026-12-01, data/cc/listen.js)
       window.QUIZ_CHANGES = d.changes || [];
       window.QUIZ_UPDATES = d.updates || [];   // 홈 화면 "최근 업데이트" 카드(data/updates.js)
       window.QUIZ_DOCS = d.docs || [];         // "기출+강의록" PDF 목록(data/docs.js)

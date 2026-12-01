@@ -34,10 +34,14 @@
   // 데이터·원고는 기출 빌드가 다시 만드는 파일이 많아 그대로 두고, 화면·파일 이름으로 내보내는 길목에서 바꾼다(print.js도 같다).
   function koWeek(s) { return String(s == null ? "" : s).replace(/주차/g, "주 차"); }
   window.QUIZ_KOWEEK = koWeek;
-  function setHTML(html) { app.innerHTML = koWeek(html); hydrate(app); }
+  function setHTML(html) { app.innerHTML = koWeek(html); hydrate(app); LS.sync(); }
 
   let BANK = [];
   const BY_ID = {};
+  // 듣기 평가(2026-12-01, data/cc/listen.js의 window.QUIZ_LISTEN): 학습지 곡 목록 화면(renderListen)과 듣기 퀴즈.
+  // 듣기 퀴즈는 QUIZ_BANK에 넣지 않고(검사 도구·인쇄·랜덤 20문제에 섞이지 않게) BY_ID에만 둔다(kind "listen")
+  let LISTEN = [];
+  const LBY = {};
   // 한 주차에 PDF가 여러 개면 quiz.docs에 적고, 이미지 폴더(lec)별 이름을 여기에 모은다
   const DOCS = {};
 
@@ -48,6 +52,8 @@
     current: "mq_current_v1",
     sessions: "mq_sessions_v1",      // 풀던 퀴즈들 {세션 id: 세션}
     sessDel: "mq_sessions_del_v1",   // 지운 세션 {id: 시각} (다른 기기에서 되살아나지 않게)
+    lsSeen: "mq_ls_seen_v1",         // 듣기 목록에서 들은 곡 {곡 키: 시각} (2026-12-01)
+    reading: "mq_reading_v1",        // 슬라이드 읽기 기록 {강의록 id: {seen, passes, full, last, upd}} (2026-12-01, progress.json으로 동기화)
     histMirror: "mq_history_mirror_v1",
     sessMirror: "mq_sessions_mirror_v1",
     oldHist: "bcq_history_v1",
@@ -58,7 +64,7 @@
   function scopeTo(user) {
     if (!user) return;
     const sfx = "@" + user.provider + ":" + user.uid;
-    ["hist", "meta", "current", "sessions", "sessDel", "histMirror", "sessMirror"].forEach(function (k) { KEY[k] = KEY[k] + sfx; });
+    ["hist", "meta", "current", "sessions", "sessDel", "histMirror", "sessMirror", "reading", "lsSeen"].forEach(function (k) { KEY[k] = KEY[k] + sfx; });
     IDBK.hist += sfx; IDBK.sessions += sfx;
   }
   const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
@@ -234,9 +240,26 @@
     return out.map(normAns).filter(Boolean);
   }
   function ansMatch(q, typed) {
+    if (q.lsn) return listenMatch(q, typed);
     const t = normAns(typed);
     return !!t && ansCandidates(q.h).indexOf(t) >= 0;
   }
+  // 듣기 퀴즈 채점(2026-12-01 사용자 지시: 모두 주관식). 답은 "작곡가\n곡명"으로 적어 둔다.
+  // 작곡가가 별칭(spec comps) 중 하나와, 곡명이 학습지 표기나 미리 정해 둔 다른 표기(spec ans) 중 하나와 같으면 맞힘.
+  // 같다고 보는 차이: 띄어쓰기·대소문자·문장부호·악센트(ü=u)·♭=flat·Mt/Mvt/Movement. 다르면 모범 답안을 보고 스스로 채점한다
+  function normLs(x) {
+    return String(x || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").normalize("NFKC").toLowerCase()
+      .replace(/♭/g, "flat").replace(/ß/g, "ss")
+      .replace(/\b(?:movements?|mvts?|movt|mov|mt)\b/g, "mt")
+      .replace(/[^a-z0-9가-힣]+/g, "");
+  }
+  function listenMatch(q, typed) {
+    const p = String(typed || "").split(NL);
+    const c = normLs(p[0]), t = normLs(p.slice(1).join(" "));
+    if (!c || !t) return false;
+    return q.lsc.map(normLs).indexOf(c) >= 0 && [q.lsn.title].concat(q.lsn.ans || []).map(normLs).indexOf(t) >= 0;
+  }
+  function typedShow(s) { return String(s || "").split(NL).filter(function (x) { return x.trim(); }).join(" / "); }
   function qNumLabel(r) { return isExam(r.quiz) ? (r.q.label || r.q.n) + "번" : (r.idx + 1) + "번"; }
   function isMix(id) { return id.indexOf("MIX:") === 0; }
   // 발문 앞 〔출처〕(주차별 기출 세트·기출 모음): 데이터에는 그대로 두고(풀던 세션의 문항 지문 fp가 바뀌지 않게) 화면에서만 떼어
@@ -322,6 +345,42 @@
     return BY_ID[id] || { id: id, subjectId: id.split("-")[0], week: "", title: id + " (삭제된 퀴즈)" };
   }
   function subjectOf(id) { return isMix(id) ? id.split(":")[1] : id.split("-")[0]; }
+  // 듣기 퀴즈: 곡 하나 = 주관식 문항 하나(q.lsn = 곡, q.lsc = 작곡가 별칭). 문항 글은 모두 같고, 들려줄 영상·구간은 세션마다 뽑는다(session.clips)
+  function isListen(qz) { return !!qz && qz.kind === "listen"; }
+  function listenQuiz(L) {
+    const s = SUBJ[L.subjectId] || {};
+    return {
+      id: L.id, kind: "listen", subjectId: L.subjectId, grade: s.grade || "", term: s.term || "", week: L.title, title: "무작위 20곡", prof: "",
+      questions: L.items.map(function (it) {
+        return { t: "self", q: "이 곡의 작곡가와 곡명을 쓰시오.", o: [], a: [], c: "", e: [],
+          h: it.comp + " · " + it.title + (it.detail ? " (" + it.detail + ")" : ""), lsn: it, lsc: [it.comp].concat(L.comps[it.comp] || []) };
+      })
+    };
+  }
+  // 들려줄 것 뽑기: 학습지 영상과 다른 연주자 영상 가운데 하나, 그 영상의 3분 구간 [s, e]에서 20초(앞 2초는 건너뜀). avoid: 재생이 안 된 영상
+  const LS_DUR = 20;
+  // noEmbed: 소유자가 다른 사이트에서 재생을 막아 둔 영상(학습지 링크라도) — 퀴즈에는 쓰지 않는다
+  function lsPlayable(it) { return it.v.filter(function (v) { return !v.noEmbed; }); }
+  function pickClip(it, avoid) {
+    const ok = lsPlayable(it);
+    const vs = ok.filter(function (v) { return v.id !== avoid; });
+    const pool = vs.length ? vs : ok.length ? ok : it.v;
+    const v = pool[Math.floor(Math.random() * pool.length)];
+    const lo = v.s + 2, hi = Math.max(lo, v.e - LS_DUR);
+    return { id: v.id, s: Math.round((lo + Math.random() * (hi - lo)) * 2) / 2, d: LS_DUR };
+  }
+  function lsClip(key) {   // 지금 세션에서 이 곡에 들려줄 것(없으면 뽑아 둔다 — 예전 세션 대비)
+    session.clips = session.clips || {};
+    if (!session.clips[key]) { session.clips[key] = pickClip(qByKey(key).q.lsn); persist(); }
+    return session.clips[key];
+  }
+  function lsStudyOf(it) { return it.v.filter(function (v) { return v.study; })[0] || it.v[0]; }
+  // 사이트 안에서 들려줄 학습 영상: 학습지 영상, 그것이 막혀 있으면 첫 번째 다른 연주
+  function lsStudyPlay(it) { const st = lsStudyOf(it); return st.noEmbed ? (lsPlayable(it)[0] || st) : st; }
+  function lsVideoOf(it, id) { return it.v.filter(function (v) { return v.id === id; })[0] || null; }
+  function fmtClock(x) { x = Math.max(0, Math.floor(x || 0)); return Math.floor(x / 60) + ":" + String(x % 60).padStart(2, "0"); }
+  function ytURL(id, s) { return "https://www.youtube.com/watch?v=" + encodeURIComponent(id) + (s ? "&t=" + Math.floor(s) + "s" : ""); }
+  function lsSpan(v) { return fmtClock(v.s) + "–" + fmtClock(v.e); }
   function pct(a) { return a.total ? Math.round(a.score / a.total * 100) : 0; }
   function fmtDate(ts) {
     const d = new Date(ts);
@@ -395,6 +454,28 @@
   let sessDel = {};       // id -> 지운 시각
   let session = null;     // 지금 푸는 세션
   let repairDirty = false;
+  // 슬라이드 읽기 기록(2026-12-01 사용자 지시: "슬라이드 읽은 수 체크 + 회독 수 직접 수정"). 강의록(lecnotes.js의 kind "lecture") id마다
+  // { seen: [이번 회독에서 본 쪽…], passes: 회독 수, full: 이번 회독을 다 읽음, last: 마지막으로 본 쪽, upd: 고친 시각 }.
+  // 계정별 브라우저 저장(KEY.reading) + 풀던 퀴즈와 같은 progress.json으로 다른 기기와 맞춘다(강의록마다 upd가 늦은 쪽이 이긴다)
+  let reading = {};
+  function rdOf(id) { return reading[id] || { seen: [], passes: 0, full: false, last: 1, upd: 0 }; }
+  function rdPut(id, r) { r.upd = Date.now(); reading[id] = r; save(KEY.reading, reading); Sync.progressDirty(); }
+  // 한 쪽을 읽음으로: 이번 회독을 다 읽으면 회독 +1(full). 다 읽은 뒤 다시 읽기 시작하면 새 회독으로 표시를 비운다. 돌려주는 값: 회독을 막 마쳤는가
+  function rdMark(d, page) {
+    const r = Object.assign({}, rdOf(d.id));
+    r.seen = (r.seen || []).slice();
+    if (r.full) { r.seen = []; r.full = false; }
+    if (r.seen.indexOf(page) >= 0) return false;
+    r.seen.push(page); r.seen.sort(function (a, b) { return a - b; });
+    let done = false;
+    if (r.seen.length >= d.pages) { r.passes = (r.passes || 0) + 1; r.full = true; done = true; }
+    rdPut(d.id, r);
+    return done;
+  }
+  function rdText(d) {
+    const r = rdOf(d.id), n = r.full ? d.pages : (r.seen || []).length;
+    return "읽음 " + n + "/" + d.pages + "쪽 · " + (r.passes || 0) + "회독";
+  }
 
   // 조합형 보기 글자(2026-11-05: 기출을 뺀 모든 조합형에 같은 규칙 — ㄱㄴㄷㄹ·가나다라·I II III IV·ABCD·abcd)
   const COMBO_FAMS = [["ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ"], ["가", "나", "다", "라", "마"], ["I", "II", "III", "IV", "V"], ["A", "B", "C", "D", "E"], ["a", "b", "c", "d", "e"]];
@@ -483,6 +564,7 @@
     }
     remove(KEY.current);
     sessions = m; sessDel = load(KEY.sessDel, {});
+    reading = load(KEY.reading, {}) || {};
     saveSessions();
   }
   // 문항이 사라졌거나 바뀐 세션을 고친다: 남은 문항의 답은 살리고, 바뀐 문항은 답을 비워 다시 풀게 한다
@@ -542,6 +624,13 @@
       mixQuizzes(quizId).forEach(function (qz) { qz.questions.forEach(function (_, i) { all.push(qz.id + "#" + i); }); });
       keys = shuffle(all).slice(0, 20);
       mode = "mix";
+    } else if (isListen(BY_ID[quizId]) && mode !== "wrong") {
+      // 듣기 퀴즈: 개요 화면에서 고른 작곡가의 곡 가운데 무작위 20곡
+      const off = settings.lsOff || [];
+      keys = BY_ID[quizId].questions.map(function (q, i) { return off.indexOf(q.lsn.comp) < 0 ? quizId + "#" + i : null; }).filter(Boolean);
+      if (!keys.length) return renderOverview(quizId, "full");
+      keys = shuffle(keys).slice(0, 20);
+      mode = "mix";
     } else if (mode === "wrong") {
       const last = lastAttempt(quizId);
       keys = last ? last.items.filter(function (it) { return !it.correct && qByKey(it.key); }).map(function (it) { return it.key; }) : [];
@@ -567,6 +656,10 @@
     });
     const now = Date.now();
     session = { id: "s" + now + Math.random().toString(36).slice(2, 6), quizId: quizId, mode: mode, keys: keys, orders: orders, fp: fp, variants: variants, answers: {}, sel: {}, reveal: {}, passed: {}, grade: opts.grade === "end" ? "end" : "instant", pos: 0, start: now, upd: now, chk: now };
+    if (isListen(BY_ID[quizId])) {   // 곡마다 들려줄 영상·20초 구간(이어 풀기·결과 보기에서도 같은 것)
+      session.clips = {};
+      keys.forEach(function (k) { session.clips[k] = pickClip(qByKey(k).q.lsn); });
+    }
     persist();
     renderQuiz();
     window.scrollTo({ top: 0 });
@@ -625,10 +718,17 @@
     persist(); renderQuiz(true);
   }
   // 바로 채점: 입력한 답을 제출 → 모범 답안과 같으면 맞힘(auto), 다르면 해설과 함께 스스로 채점 단추
+  // 지금 화면의 주관식 입력: 보통은 #selfAns 하나, 듣기 퀴즈는 작곡가(#lsAnsC)·곡명(#lsAnsT) 두 칸 → "작곡가\n곡명"
+  function typedNow() {
+    const c = document.getElementById("lsAnsC");
+    if (c) { const t = document.getElementById("lsAnsT"); return { key: c.dataset.key, v: c.value.trim() + NL + (t ? t.value.trim() : "") }; }
+    const el = document.getElementById("selfAns");
+    return el ? { key: el.dataset.key, v: el.value } : null;
+  }
   function selfSubmit() {
     const key = session.keys[session.pos];
-    const el = document.getElementById("selfAns");
-    const v = el ? el.value : "";
+    const tv = typedNow();
+    const v = tv ? tv.v : "";
     if (!v.trim() || session.answers[key] !== undefined) return;
     const r = qv(key, session);
     session.typed = session.typed || {}; session.auto = session.auto || {};
@@ -640,11 +740,11 @@
   // 한 번에 채점: 입력란의 글을 답안으로 적어 둔다(다른 문항으로 갈 때·입력란을 벗어날 때). 같으면 "ok", 다르면 "pending"(제출 때 스스로 채점)
   function captureTyped() {
     if (!session || !isEnd()) return;
-    const el = document.getElementById("selfAns");
-    if (!el) return;
-    const key = el.dataset.key;
+    const tv = typedNow();
+    if (!tv) return;
+    const key = tv.key;
     if (!key || session.keys.indexOf(key) < 0) return;
-    const r = qv(key, session), v = el.value;
+    const r = qv(key, session), v = tv.v;
     session.typed = session.typed || {}; session.auto = session.auto || {};
     session.typed[key] = v;
     if (session.answers[key] === "bad" || (session.answers[key] === "ok" && !session.auto[key])) return;   // 이미 스스로 채점한 답
@@ -720,9 +820,10 @@
       '<p class="sub">모범 답안과 똑같지 않은 주관식 답 ' + keys.length + "개입니다. 해설을 보고 직접 채점하면 결과가 나옵니다.</p>" +
       '<div class="stack sg-list">' + keys.map(function (k) {
         const r = qv(k, session), i = session.keys.indexOf(k), a = session.answers[k];
+        r.clip = (session.clips || {})[k];
         return '<div class="card sg-item">' +
           '<div class="rq"><b>' + (i + 1) + ".</b> " + fmt(stemOf(qStem(r.q).replace("[공통 지문] ", ""))) + "</div>" +
-          '<dl class="sg-dl"><dt>내 답</dt><dd class="myans">' + esc((session.typed || {})[k] || "") + "</dd>" +
+          '<dl class="sg-dl"><dt>내 답</dt><dd class="myans">' + esc(r.q.lsn ? typedShow((session.typed || {})[k]) : (session.typed || {})[k] || "") + "</dd>" +
           "<dt>모범 답안</dt><dd>" + fmt(r.q.h || "") + "</dd></dl>" +
           '<details class="sg-ex"><summary>해설 보기</summary><div class="explain">' + explanationHTML(k, session.orders[k], null, r) + "</div></details>" +
           '<div class="sg-btns">' +
@@ -742,6 +843,7 @@
       const it = { key: k, chosen: ch === undefined || ch === "pending" ? null : ch, order: session.orders[k], correct: isRight(r.q, ch) };
       if (session.typed && session.typed[k] && session.typed[k].trim()) { it.typed = session.typed[k]; if (session.auto && session.auto[k]) it.auto = true; }
       if (session.variants && session.variants[k]) it.variant = session.variants[k];
+      if (session.clips && session.clips[k]) it.clip = session.clips[k];   // 듣기 퀴즈: 들려준 영상·구간
       return it;
     });
     const attempt = {
@@ -767,12 +869,29 @@
   // 주차별 기출 세트(2026-11-10): 문항 메모(note), 함께 알기(tg), 강의록 근거가 없는 선지(쪽 null)
   function explanationHTML(key, order, chosenOrig, rOverride) {
     const r = rOverride || qByKey(key);
+    if (r.q.lsn) return listenExplainHTML(r);
     if (isExam(r.quiz)) return examExplanationHTML(r, chosenOrig);
     const q = r.q;
     let html = lectureExplanationHTML(r, order, chosenOrig);
     if (q.note) html = '<div class="xnote">' + fmt(q.note) + "</div>" + html;
     if (q.tg && q.tg.length) html += '<div class="together"><b>함께 알기</b><ul>' + q.tg.map(function (t) { return "<li>" + fmt(t) + "</li>"; }).join("") + "</ul></div>";
     return html;
+  }
+  // 듣기 퀴즈 해설: 정답 · 이번에 들은 영상(연주자·구간) · 학습지 영상. 문제 화면(r.inQuiz)에서는 가린 영상을 걷어 보거나
+  // 학습지 영상으로 바꿔 듣는 단추, 결과·채점 화면에서는 YouTube로 여는 링크만 둔다
+  function listenExplainHTML(r) {
+    const it = r.q.lsn, c = r.clip, st = lsStudyOf(it), pv = c ? lsVideoOf(it, c.id) : null;
+    const rows = [["정답", "<b>" + esc(it.comp) + " · " + esc(it.title) + "</b>" + (it.detail ? ' <span class="hint">' + esc(it.detail) + "</span>" : "")]];
+    if (c && pv) rows.push(["이번에 들은 것", esc(pv.by) + " · " + (pv.study ? "학습지 영상" : "다른 연주자 영상") + " · " + fmtClock(c.s) + "부터 " + c.d + "초"]);
+    rows.push(["학습지 영상", esc(st.by) + " · " + lsSpan(st) + (it.noLink ? " · 학습지에 링크가 없는 곡이라 따로 고른 영상" : "") +
+      (st.noEmbed ? " · 사이트 안에서는 재생이 막혀 있어 YouTube에서 엽니다" : "")]);
+    return '<dl class="ov-dl ls-dl">' + rows.map(function (x) { return "<dt>" + x[0] + "</dt><dd>" + x[1] + "</dd>"; }).join("") + "</dl>" +
+      '<div class="actions ls-acts">' +
+        (r.inQuiz && c ? '<button class="btn small" data-act="lsshow">이번 영상 보기</button>' +
+          (pv && pv.study || st.noEmbed ? "" : '<button class="btn small" data-act="lsstudy">학습지 영상 듣기</button>') : "") +
+        (c ? '<a class="btn small" href="' + esc(ytURL(c.id, c.s)) + '" target="_blank" rel="noopener">이번 영상 YouTube에서 열기</a>' : "") +
+        (!c || c.id !== st.id ? '<a class="btn small" href="' + esc(ytURL(st.id, st.s)) + '" target="_blank" rel="noopener">학습지 영상 YouTube에서 열기</a>' : "") +
+      "</div>";
   }
   // 근거 인용 칸: 쪽이 없으면(2026 강의록에 없는 내용) 인용·사진 없이 안내만
   function quoteHTML(ref, ex, extra) {
@@ -1017,9 +1136,13 @@
 
   // 한 주차에 회차(1회·2회…)가 여럿이면 카드 하나에 묶는다
   // 기출은 판(복기 원본 / Claude 보완)을 한 카드에 묶는다
-  function weekGroupCard(list, exam) {
+  // docs(2026-12-01 사용자 지시 "강의록은 별도 탭이 아니라 과목 선택에서 — 주 차 칸에 함께"): 그 주 차의 강의록·기출 보완판·슬라이드 해설을
+  // 카드 맨 위 줄들로 보인다(docRowsHTML). 문제 세트가 없고 강의록만 있는 주 차도 카드가 생긴다(list가 비어 있음)
+  function weekGroupCard(list, exam, docs) {
+    docs = docs || [];
     const first = list[0];
-    const base = exam ? first.title.replace(/ \(Claude 보완\)$/, "") : first.title.replace(/ (?:\d+회|기출)$/, "");
+    const hd = docs.filter(function (d) { return d.kind === "lecture"; })[0] || docs[0];
+    const base = !first ? hd.title : exam ? first.title.replace(/ \(Claude 보완\)$/, "") : first.title.replace(/ (?:\d+회|기출)$/, "");
     // 이번 교수만 세트는 다른 교수 포함 세트 바로 앞에 둔다
     list = list.slice().sort(function (a, b) {
       const ka = a.exsetOf ? 1 : a.exset ? 2 : 0, kb = b.exsetOf ? 1 : b.exset ? 2 : 0;
@@ -1047,12 +1170,52 @@
         "</div>" +
       "</div>";
     }).join("");
+    const w = first || hd;
     return '<div class="card quiz-card group' + (exam ? " exam" : "") + '">' +
-      '<div class="wk">' + esc(first.week + (first.prof ? " · " + first.prof : "")) + "</div>" +
-      '<div class="ttl">' + esc(base) + "</div>" + rows + "</div>";
+      '<div class="wk">' + esc(w.week + (w.prof ? " · " + w.prof : "")) + "</div>" +
+      '<div class="ttl">' + esc(base) + "</div>" + docRowsHTML(docs) + rows + "</div>";
+  }
+  // 주 차 카드의 강의록 줄: 강의록(원본) → 기출 보완판 → 슬라이드 해설. 강의록은 'PDF 받기'와 '슬라이드 보기'(사이트 안에서 넘겨 보며 읽은 쪽·회독 수를 센다)
+  function docRowsHTML(docs) {
+    return docs.slice().sort(function (a, b) { return docKind(a).order - docKind(b).order; }).map(function (d) {
+      const k = docKind(d), sl = d.kind === "lecture" && d.pages;
+      const r = sl ? rdOf(d.id) : null, started = r && ((r.seen || []).length || r.passes);
+      const pc = r ? (r.full ? 100 : Math.round((r.seen || []).length / d.pages * 100)) : 0;
+      return '<div class="round doc-row">' +
+        '<div class="round-info"><b>' + esc(k.name) + "</b>" + (d.label ? '<span class="lab">' + esc(d.label) + "</span>" : "") +
+          '<span class="meta">' + k.meta(d) + (sl ? "<span>" + esc(rdText(d)) + "</span>" : "") + "</span>" +
+          (sl ? '<span class="rd-bar" title="' + esc(rdText(d)) + '"><i style="width:' + pc + '%"></i></span>' : "") + "</div>" +
+        '<div class="round-btns"><button class="btn small" data-act="doc" data-id="' + esc(d.id) + '">PDF 받기</button>' +
+          (sl ? '<button class="btn small primary" data-act="slides" data-id="' + esc(d.id) + '">' + (started ? "이어 읽기" : "슬라이드 보기") + "</button>" : "") +
+        "</div></div>";
+    }).join("");
   }
 
-  // 받는 PDF(data/docs.js + data/lecnotes.js) — 받기만 한다. 2026-11-25부터 과목 화면이 아니라 '강의록' 탭(renderLectures)에서 받는다.
+  // 과목 화면의 듣기 평가 카드: 듣기 목록(학습) 한 줄 + 듣기 퀴즈(응시 기록·틀린 곡 다시·시작) 한 줄
+  function listenCardHTML(L) {
+    const n = L.items.length;
+    const seen = load(KEY.lsSeen, {});
+    const nSeen = L.items.filter(function (it) { return seen[it.k]; }).length;
+    const fa = fullAttempts(L.id), last = lastAttempt(L.id);
+    const best = fa.reduce(function (m, a) { return Math.max(m, pct(a)); }, 0);
+    const wrongN = last ? last.items.filter(function (i) { return !i.correct; }).length : 0;
+    return '<div class="card quiz-card group">' +
+      '<div class="wk">' + esc(L.title) + "</div>" +
+      '<div class="ttl">Listening List · ' + n + "곡</div>" +
+      '<div class="round"><div class="round-info"><b>듣기 목록</b><span class="meta"><span>' + n + "곡</span><span>학습지 링크 지점부터 3분</span>" +
+        "<span>들은 곡 <b>" + nSeen + "</b>/" + n + "</span></span></div>" +
+        '<div class="round-btns"><button class="btn small primary" data-act="lstudy" data-id="' + esc(L.id) + '">열기</button></div></div>' +
+      '<div class="round"><div class="round-info"><b>듣기 퀴즈</b><span class="meta"><span>무작위 20곡 · 주관식</span>' +
+        (fa.length ? "<span>응시 <b>" + fa.length + "</b>회</span><span>최근 <b>" + pct(fa[fa.length - 1]) + "%</b></span><span>최고 <b>" + best + "%</b></span>" : "<span>응시 기록 없음</span>") +
+        "</span>" + (fa.length ? sparkSVG(fa.map(pct)) : "") + "</div>" +
+        '<div class="round-btns">' +
+          (wrongN ? '<button class="btn small" data-act="wrong" data-id="' + esc(L.id) + '">틀린 ' + wrongN + "곡</button>" : "") +
+          '<button class="btn small primary" data-act="start" data-id="' + esc(L.id) + '">' + (fa.length ? "다시 풀기" : "시작") + "</button>" +
+        "</div></div>" +
+    "</div>";
+  }
+
+  // 받는 PDF(data/docs.js + data/lecnotes.js). 2026-12-01부터 과목 화면의 주 차 카드(docRowsHTML)에서 받는다('강의록' 탭은 없앴다 — 사용자 지시).
   // 종류(kind): "lecture" 강의 원본(2026-11-25) / "lecsupp" 기출 보완판(강의록 여백에 기출을 붙인 판) / "guide" 슬라이드 해설(2026-11-11).
   // 게시본은 boot.js의 QUIZ_DOC(id)가 docs/<id>.bin을 풀어 blob URL을 준다. 로컬판은 src 파일을 바로 연다.
   const DOCKIND = {
@@ -1068,43 +1231,6 @@
     return (window.QUIZ_DOCS || []).filter(function (d) {
       return d.subjectId === sid && (!kind || (d.kind || "lecsupp") === kind);
     });
-  }
-  // 강의록 탭(2026-11-25 사용자 지시): 과목마다 주 차 카드 하나에 강의록 원본과, 있으면 같은 주 차의 기출 보완판·슬라이드 해설을
-  // 줄마다 받기 단추로 나란히 보인다("합친다는 게 파일 병합을 의미하는 건 아님"). 주 차 순서, 같은 주 차 안에서는 강의록 → 보완판 → 해설.
-  function lectureWeekCard(list) {
-    const lec = list.filter(function (d) { return d.kind === "lecture"; });
-    const head = lec[0] || list[0];
-    list = list.slice().sort(function (a, b) { return docKind(a).order - docKind(b).order; });
-    const rows = list.map(function (d) {
-      const k = docKind(d);
-      return '<div class="round">' +
-        '<div class="round-info"><b>' + esc(k.name) + "</b>" + (d.label ? '<span class="lab">' + esc(d.label) + "</span>" : "") +
-          '<span class="meta">' + k.meta(d) + "</span></div>" +
-        '<div class="round-btns"><button class="btn small' + (d.kind === "lecture" ? " primary" : "") + '" data-act="doc" data-id="' + esc(d.id) + '">PDF 받기</button></div>' +
-      "</div>";
-    }).join("");
-    return '<div class="card quiz-card group doc">' +
-      '<div class="wk">' + esc(head.week + (head.prof ? " · " + head.prof : "")) + "</div>" +
-      '<div class="ttl">' + esc(head.title) + "</div>" + rows + "</div>";
-  }
-  function renderLectures() {
-    setNav("lec");
-    ensureSelection();
-    const subj = SUBJ[settings.subject];
-    let html = "<h1>강의록</h1>" + pickerHTML();
-    if (subj) {
-      const byWeek = {}, weeks = [];
-      docsOf(subj.id).forEach(function (d) {
-        if (!byWeek[d.week]) { byWeek[d.week] = []; weeks.push(d.week); }
-        byWeek[d.week].push(d);
-      });
-      weeks.sort(function (a, b) { return (+(a.match(/\d+/) || [0])[0]) - (+(b.match(/\d+/) || [0])[0]); });
-      html += "<h2>" + esc(subj.name) + ' <span class="badge">' + esc(subj.grade + " " + subj.term) + "</span></h2>" +
-        '<p class="sub">강의 원본 PDF를 받습니다. 그 주차에 기출 보완판이나 슬라이드 해설이 있으면 같은 칸에 함께 있습니다.</p>' +
-        (weeks.length ? '<div class="quiz-grid">' + weeks.map(function (w) { return lectureWeekCard(byWeek[w]); }).join("") + "</div>"
-          : '<p class="empty">이 과목은 아직 올린 강의록이 없습니다.</p>');
-    }
-    setHTML(html);
   }
   function downloadDoc(id, btn) {
     const d = (window.QUIZ_DOCS || []).filter(function (x) { return x.id === id; })[0];
@@ -1140,8 +1266,11 @@
       return '<div class="upd-day"><span class="upd-date">' + esc(day(u.d)) + "</span><ul>" +
         u.items.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul></div>";
     };
-    return '<div class="card updates"><div class="upd-head">최근 업데이트</div>' + one(ups[0]) +
-      (ups.length > 1 ? "<details><summary>이전 업데이트</summary>" + ups.slice(1).map(one).join("") + "</details>" : "") + "</div>";
+    // 2026-12-01 사용자 지시: 작게 접어 두고 '펼치기'로 연다 — 접힌 모습은 날짜·건수 한 줄. 연 상태는 이 브라우저에 기억한다(mq_upd_open)
+    return '<details class="card updates" id="updBox"' + (load("mq_upd_open", false) ? " open" : "") + ">" +
+      '<summary class="upd-sum"><b>최근 업데이트</b><span class="hint">' + esc(day(ups[0].d)) + " · " + ups[0].items.length + '건</span><span class="upd-tog"></span></summary>' +
+      '<div class="upd-body">' + one(ups[0]) +
+      (ups.length > 1 ? '<details class="upd-prev"><summary>이전 업데이트</summary>' + ups.slice(1).map(one).join("") + "</details>" : "") + "</div></details>";
   }
 
   function pickerHTML() {
@@ -1189,19 +1318,28 @@
     if (subj) {
       const lq = lectureQuizzes(subj.id), eq = examQuizzes(subj.id);
       html += "<h2>" + esc(subj.name) + ' <span class="badge">' + esc(subj.grade + " " + subj.term) + "</span></h2>";
-      // 받는 PDF(기출+강의록·슬라이드 해설·강의 원본)는 2026-11-25부터 과목 화면이 아니라 '강의록' 탭(renderLectures)에 있다.
+      // 듣기 평가(2026-12-01): 학습지 곡 목록(듣기 목록)과 듣기 퀴즈를 연습 문제 위에 둔다
+      const lz = LISTEN.filter(function (L) { return L.subjectId === subj.id; });
+      if (lz.length) html += '<h3 class="sec" style="margin-top:0">듣기 평가 <span class="hint">학습지 곡 목록 · YouTube로 재생</span></h3>' +
+        '<div class="quiz-grid">' + lz.map(listenCardHTML).join("") + "</div>";
+      // 받는 PDF(기출+강의록·슬라이드 해설·강의 원본)는 2026-12-01부터 주 차 카드 안에 있다('강의록' 탭 없음).
       // 연습 문제(2026-11-25 사용자 지시 "중간고사 범위에 해당하는 예제 박스는 폴더로 숨겨서 기말에 집중"):
       // 기말 범위 주 차와 기말 랜덤을 위에 펼쳐 두고, 중간 범위(과목 mixRanges의 "mid", 1~7주 차) 주 차와 중간 랜덤은
       // 접힌 폴더(details#foldMid) 안에 둔다. 폴더를 연 상태는 이 브라우저에 기억한다(mq_fold_mid).
-      if (lq.length) {
+      // 주 차 카드(2026-12-01): 연습 문제와 그 주 차의 강의록(data/lecnotes.js·docs.js)을 한 카드에. 주 차 순서
+      const dl = docsOf(subj.id);
+      if (lq.length || dl.length) {
         const groups = [], byWeek = {};
-        lq.forEach(function (qz) {
-          if (!byWeek[qz.week]) { byWeek[qz.week] = []; groups.push(byWeek[qz.week]); }
-          byWeek[qz.week].push(qz);
-        });
+        const grp = function (w) {
+          if (!byWeek[w]) { byWeek[w] = []; byWeek[w].week = w; byWeek[w].docs = []; groups.push(byWeek[w]); }
+          return byWeek[w];
+        };
+        lq.forEach(function (qz) { grp(qz.week).push(qz); });
+        dl.forEach(function (d) { grp(d.week).docs.push(d); });
+        groups.sort(function (a, b) { return weekNum(a) - weekNum(b); });
         const mid = (subj.mixRanges || []).filter(function (r) { return r.key === "mid"; })[0];
-        const isMid = function (g) { return !!mid && weekNum(g[0]) >= mid.from && weekNum(g[0]) <= mid.to; };
-        const card = function (g) { return g.length > 1 ? weekGroupCard(g) : quizCard(g[0], g[0].questions.length); };
+        const isMid = function (g) { return !!mid && weekNum(g) >= mid.from && weekNum(g) <= mid.to; };
+        const card = function (g) { return g.length > 1 || g.docs.length ? weekGroupCard(g, false, g.docs) : quizCard(g[0], g[0].questions.length); };
         const mixCards = function (ids) {
           return ids.map(function (id) { return { id: id, n: mixCount(id) }; }).filter(function (x) { return x.n > 0; })
             .map(function (x) { return quizCard(quizMeta(x.id), Math.min(20, x.n)); }).join("");
@@ -1210,11 +1348,11 @@
         const midMix = mixIds.filter(function (id) { return /:mid$/.test(id); }), restMix = mixIds.filter(function (id) { return !/:mid$/.test(id); });
         const fin = groups.filter(function (g) { return !isMid(g); }), md = groups.filter(isMid);
         const finHTML = fin.map(card).join("") + mixCards(restMix);
-        html += '<h3 class="sec" style="margin-top:0">연습 문제 <span class="hint">강의 주차별 문항</span></h3>' +
-          (finHTML ? '<div class="quiz-grid">' + finHTML + "</div>" : '<p class="empty">기말고사 범위의 연습 문제는 아직 없습니다.</p>');
+        html += '<h3 class="sec"' + (lz.length ? "" : ' style="margin-top:0"') + '>강의록·연습 문제 <span class="hint">주차마다 강의록(PDF 받기·슬라이드 보기)과 문항</span></h3>' +
+          (finHTML ? '<div class="quiz-grid">' + finHTML + "</div>" : '<p class="empty">기말고사 범위의 강의록·연습 문제는 아직 없습니다.</p>');
         if (md.length) {
           html += '<details class="fold" id="foldMid"' + (load("mq_fold_mid", false) ? " open" : "") + ">" +
-            '<summary><b>중간고사 범위</b><span class="hint">' + mid.from + "~" + mid.to + "주차 · " + md.length + "개 주차 · 랜덤 포함</span></summary>" +
+            '<summary><b>중간고사 범위</b><span class="hint">' + mid.from + "~" + mid.to + "주차 · " + md.length + "개 주차 · 강의록·랜덤 포함</span></summary>" +
             '<div class="quiz-grid">' + md.map(card).join("") + mixCards(midMix) + "</div></details>";
         }
       }
@@ -1240,6 +1378,8 @@
     setHTML(html);
     const fm = document.getElementById("foldMid");
     if (fm) fm.addEventListener("toggle", function () { save("mq_fold_mid", fm.open); });
+    const ub = document.getElementById("updBox");
+    if (ub) ub.addEventListener("toggle", function () { save("mq_upd_open", ub.open); });
     if (locked) return;
     document.getElementById("importFile").onchange = importHistory;
   }
@@ -1269,6 +1409,7 @@
     const qz = BY_ID[quizId], meta = quizMeta(quizId);
     const subjName = SUBJ[subjectOf(quizId)] ? SUBJ[subjectOf(quizId)].name : "";
     const exam = !mix && isExam(qz);
+    const lsq = !mix && isListen(qz);   // 듣기 퀴즈(2026-12-01)
     let qs, n;
     if (mix) { qs = []; mixQuizzes(quizId).forEach(function (z) { qs = qs.concat(z.questions); }); n = Math.min(20, qs.length); }
     else if (mode === "wrong") {
@@ -1276,8 +1417,12 @@
       qs = last ? last.items.filter(function (it) { return !it.correct && qByKey(it.key); }).map(function (it) { return qByKey(it.key).q; }) : [];
       if (!qs.length) return renderHome();
       n = qs.length;
+    } else if (lsq) {
+      const off = settings.lsOff || [];
+      qs = qz.questions.filter(function (q) { return off.indexOf(q.lsn.comp) < 0; });
+      n = Math.min(20, qs.length);
     } else { qs = qz.questions; n = qs.length; }
-    ovCtx = { quizId: quizId, mode: mix ? "mix" : mode === "wrong" ? "wrong" : "full" };
+    ovCtx = { quizId: quizId, mode: mix || (lsq && mode !== "wrong") ? "mix" : mode === "wrong" ? "wrong" : "full" };
 
     const cnt = { mc: 0, multi: 0, pick: 0, self: 0 };
     qs.forEach(function (q) { cnt[qType(q)] = (cnt[qType(q)] || 0) + 1; });
@@ -1292,6 +1437,17 @@
     })[0];
 
     const rows = [];
+    if (lsq) {
+      // 듣기 퀴즈: 곡 수 · 범위(작곡가 고르기) · 듣는 방식
+      const L = LBY[quizId], off = settings.lsOff || [], comps = [];
+      L.items.forEach(function (it) { if (comps.indexOf(it.comp) < 0) comps.push(it.comp); });
+      rows.push(["문항", '<span id="ovN">' + (mode === "wrong" ? "지난번에 틀린 " + n : "무작위 " + n) + "곡</span> · 주관식(작곡가·곡명 입력)"]);
+      if (mode !== "wrong") rows.push(["범위", '<span class="ls-comps">' + comps.map(function (c) {
+        const k = L.items.filter(function (it) { return it.comp === c; }).length;
+        return '<label><input type="checkbox" class="lsoff" value="' + esc(c) + '"' + (off.indexOf(c) < 0 ? " checked" : "") + "> " + esc(c) + " " + k + "</label>";
+      }).join("") + "</span>"]);
+      rows.push(["듣기", "곡마다 학습지 영상과 다른 연주자 영상 가운데 하나를 골라, 학습지 구간(링크 지점부터 3분)에 해당하는 부분에서 " + LS_DUR + "초를 무작위로 들려줍니다. 영상은 답을 낼 때까지 가려 둡니다."]);
+    } else
     rows.push(["문항", (mix ? "범위 안에서 무작위 " + n : mode === "wrong" ? "지난번에 틀린 " + n : n) + "문항" + (mix ? "" : " (" + kinds.join(" · ") + ")")]);
     if (mix) rows.push(["범위", esc(mixWeeks(quizId)) + " · " + mixQuizzes(quizId).length + "개 세트(연습 문제·주차별 기출)에서 뽑습니다"]);
     if (!mix && qz.prof) rows.push(["강의", esc(qz.week + " · " + qz.prof + " 교수님")]);
@@ -1312,7 +1468,10 @@
       "모르는 문항은 답하지 않고 '다음'으로 넘어갔다가 나중에 돌아와 풀 수 있습니다. 넘긴 문항은 답안 표기란에 점선 칸으로 표시됩니다.",
       "마지막 문항 다음에는 아직 답하지 않은 문항으로 돌아갑니다. 답안 표기란 아래 단추로 언제든 끝낼 수 있고, 답하지 않은 문항은 틀린 것으로 셉니다."
     ];
-    if (cnt.self) how.push("주관식은 답을 직접 입력합니다. 모범 답안과 똑같으면(띄어쓰기·대소문자 무시) 맞힘으로 채점하고, 다르면 해설을 보고 직접 채점합니다. 한 번에 채점이면 답안을 제출할 때 채점합니다.");
+    if (lsq) how.unshift("'재생'을 누르면 " + LS_DUR + "초를 들려줍니다. '처음부터'로 몇 번이든 다시 들을 수 있습니다.",
+      "작곡가와 곡명을 입력합니다. 학습지 표기와 같으면(띄어쓰기·대소문자·문장부호 무시) 맞힘으로 채점하고, 다르면 모범 답안을 보고 직접 채점합니다. 한 번에 채점이면 답안을 제출할 때 채점합니다.",
+      "답을 낸 뒤에는 가려 둔 영상을 보거나 학습지 영상으로 바꿔 들을 수 있습니다.");
+    else if (cnt.self) how.push("주관식은 답을 직접 입력합니다. 모범 답안과 똑같으면(띄어쓰기·대소문자 무시) 맞힘으로 채점하고, 다르면 해설을 보고 직접 채점합니다. 한 번에 채점이면 답안을 제출할 때 채점합니다.");
 
     let html = '<p class="ov-kicker">시험 개요</p>' +
       "<h1>" + esc(mix ? subjName + " " + meta.title : (exam ? "" : meta.week + " ") + meta.title) + "</h1>" +
@@ -1327,11 +1486,12 @@
         '<label class="ov-opt"><input type="radio" name="ovGrade" value="end"' + (g === "end" ? " checked" : "") + ">" +
           "<span><b>끝까지 풀고 한 번에 채점</b><small>답안을 제출할 때까지 정답을 보이지 않고, 그 전에는 답을 바꿀 수 있습니다.</small></span></label>" +
       "</div>" +
+      (lsq ? '<p class="hint ov-chk">곡과 영상, ' + LS_DUR + "초 구간은 풀 때마다 새로 뽑습니다.</p>" :
       '<div class="ov-chk">' +
         '<label><input type="checkbox" id="setOpts"' + (settings.shuffleOpts ? " checked" : "") + (noShuffle ? " disabled" : "") + "> 선지 순서 섞기</label>" +
         '<label><input type="checkbox" id="setQs"' + (settings.shuffleQs ? " checked" : "") + (noShuffle || mix ? " disabled" : "") + "> 문제 순서 섞기</label>" +
         (noShuffle ? '<span class="hint">기출 시험은 섞지 않습니다.</span>' : mix ? '<span class="hint">랜덤 문제는 늘 섞입니다.</span>' : "") +
-      "</div>" +
+      "</div>") +
       (ex ? '<p class="ov-resume">풀던 기록이 있습니다: ' + Object.keys(ex.answers).length + "/" + ex.keys.length + " 답함 · " +
         (isEnd(ex) ? "한 번에 채점" : "바로 채점") + (ex.upd ? " · " + fmtDate(ex.upd) + " 마지막" : "") + ". 이어 풀면 그때 고른 채점 방식을 따릅니다.</p>" : "") +
       '<div class="ov-acts"><button class="btn" data-act="home">목록으로</button><span></span>' +
@@ -1339,8 +1499,19 @@
           : '<button class="btn primary" data-act="begin">시작</button>') +
       "</div>";
     setHTML(html);
-    document.getElementById("setOpts").onchange = function (e) { settings.shuffleOpts = e.target.checked; saveSettings(); };
-    document.getElementById("setQs").onchange = function (e) { settings.shuffleQs = e.target.checked; saveSettings(); };
+    const so = document.getElementById("setOpts"), sq = document.getElementById("setQs");
+    if (so) so.onchange = function (e) { settings.shuffleOpts = e.target.checked; saveSettings(); };
+    if (sq) sq.onchange = function (e) { settings.shuffleQs = e.target.checked; saveSettings(); };
+    // 듣기 퀴즈 범위: 고른 작곡가만(고르지 않은 작곡가를 settings.lsOff에 기억). 한 명도 고르지 않으면 시작할 수 없다
+    Array.prototype.forEach.call(document.querySelectorAll("input.lsoff"), function (el) {
+      el.onchange = function () {
+        settings.lsOff = Array.prototype.filter.call(document.querySelectorAll("input.lsoff"), function (x) { return !x.checked; }).map(function (x) { return x.value; });
+        saveSettings();
+        const k = BY_ID[quizId].questions.filter(function (q) { return settings.lsOff.indexOf(q.lsn.comp) < 0; }).length;
+        const nEl = document.getElementById("ovN"); if (nEl) nEl.textContent = "무작위 " + Math.min(20, k) + "곡";
+        const b = app.querySelector('[data-act="begin"]'); if (b) b.disabled = !k;
+      };
+    });
     Array.prototype.forEach.call(document.querySelectorAll('input[name="ovGrade"]'), function (el) {
       el.onchange = function () { settings.gradeMode = el.value; saveSettings(); };
     });
@@ -1407,6 +1578,10 @@
     if (exam) html += examStemHTML(r, esc(String(r.q.label || r.q.n)));   // 기출은 시험 문항 번호(복기 안 된 번호는 건너뛴다)
     if (exam && q.notes && q.notes.length) html += '<div class="xnote">' + q.notes.map(function (n) { return "<div>" + fmt(n) + "</div>"; }).join("") + "</div>";
     if (!exam) html += '<p class="qtext"><span class="qn">' + num + ".</span> " + fmt(stemOf(qStem(q))) + "</p>" + (bogiOf(qStem(q)) ? '<div class="bogi">' + fmt(bogiOf(qStem(q))) + "</div>" : "");
+    // 듣기 퀴즈: 플레이어 자리(LS가 이 위에 가린 YouTube 플레이어를 올려놓는다). 답을 낸 뒤 '이번 영상 보기'를 누르면 가림막을 걷는다
+    const clip = q.lsn ? lsClip(key) : null;
+    if (clip) html += '<div class="ls-slot quiz" data-mode="quiz" data-key="' + esc(key) + '" data-vid="' + esc(clip.id) + '" data-s="' + clip.s + '" data-d="' + clip.d + '"' +
+      ((session.lsShown || {})[key] ? ' data-shown="1"' : "") + "></div>";
     // 주차별 기출 세트의 문항 그림(원본 시험지에서 잘라 둔 것)
     if (!exam && q.figs && q.figs.length) html += '<div class="figs">' + q.figs.map(function (src) {
       return '<button type="button" class="thumb figimg" data-src="' + esc(src) + '" data-cap="' + esc(num + "번 그림") + '" title="크게 보기">' +
@@ -1451,7 +1626,17 @@
     }
     // 주관식: 답을 직접 입력한다(Enter 제출 · Shift+Enter 줄바꿈)
     const typed = (session.typed || {})[key] || "";
-    if (t === "self" && !revealed && !(end && (chosen === "bad" || (chosen === "ok" && !(session.auto || {})[key])))) {
+    if (q.lsn && !revealed && !(end && (chosen === "bad" || (chosen === "ok" && !(session.auto || {})[key])))) {
+      const tp = typed.split(NL);
+      html += '<div class="selfin lsin"><div class="ls-fields">' +
+          '<label>작곡가<input id="lsAnsC" data-key="' + esc(key) + '" autocomplete="off" spellcheck="false" value="' + esc(tp[0] || "") + '"></label>' +
+          '<label>곡명<input id="lsAnsT" data-key="' + esc(key) + '" autocomplete="off" spellcheck="false" value="' + esc(tp.slice(1).join(" ")) + '"></label>' +
+        "</div>" +
+        (end ? '<p class="hint">답안을 제출할 때 학습지 표기와 같으면 맞힘, 다르면 그때 모범 답안을 보고 직접 채점합니다.</p>'
+          : '<div class="actions"><button class="btn primary" data-act="selfsubmit">제출</button><button class="btn" data-act="reveal">모르겠음 · 정답 보기</button></div>' +
+            '<p class="hint">학습지 표기와 같으면(띄어쓰기·대소문자·문장부호 무시) 맞힘으로 채점하고, 다르면 모범 답안을 보고 직접 채점합니다. 곡명 칸에서 Enter를 누르면 제출합니다.</p>') +
+        "</div>";
+    } else if (t === "self" && !revealed && !(end && (chosen === "bad" || (chosen === "ok" && !(session.auto || {})[key])))) {
       html += '<div class="selfin"><label for="selfAns">내 답</label>' +
         '<textarea id="selfAns" data-key="' + esc(key) + '" rows="2" placeholder="답을 입력하세요 (Enter 제출 · Shift+Enter 줄바꿈)">' + esc(typed) + "</textarea>" +
         (end ? '<p class="hint">답안을 제출할 때 모범 답안과 똑같으면 맞힘, 다르면 그때 해설을 보고 직접 채점합니다.</p>'
@@ -1459,7 +1644,7 @@
             '<p class="hint">모범 답안과 똑같으면(띄어쓰기·대소문자 무시) 맞힘으로 채점하고, 다르면 해설을 보고 직접 채점합니다.</p>') +
         "</div>";
     }
-    if (revealed && typed.trim()) html += '<div class="myans-line"><b>내 답</b> <span class="myans">' + esc(typed) + "</span></div>";
+    if (revealed && typed.trim()) html += '<div class="myans-line"><b>내 답</b> <span class="myans">' + esc(q.lsn ? typedShow(typed) : typed) + "</span></div>";
 
     // 오른쪽 단추: 답했든 안 했든 '다음'. 갈 곳이 없으면(마지막이고 남은 문항 없음) 결과 보기 / 답안 제출 / 끝내기
     const target = nextTarget();
@@ -1480,6 +1665,7 @@
         '<div class="explain">' + explanationHTML(key, order, chosen, r) + "</div>";
     }
     if (revealed) {
+      if (clip) { r.clip = clip; r.inQuiz = true; }
       html += '<div class="explain" id="verdict">' + explanationHTML(key, order, null, r) + "</div>";
       const auto = (session.auto || {})[key];
       html += answered
@@ -1506,6 +1692,13 @@
       });
       sa.addEventListener("change", captureTyped);
     }
+    // 듣기 퀴즈 입력: 작곡가 칸 Enter → 곡명 칸, 곡명 칸 Enter → 제출(한 번에 채점이면 다음 문항)
+    const lc = document.getElementById("lsAnsC"), lt = document.getElementById("lsAnsT");
+    if (lc && lt) {
+      lc.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); lt.focus(); } });
+      lt.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (isEnd()) go(1); else selfSubmit(); } });
+      lc.addEventListener("change", captureTyped); lt.addEventListener("change", captureTyped);
+    }
     const curCell = app.querySelector(".qmap-grid .cur");
     if (curCell) {
       const g = curCell.parentNode;
@@ -1519,7 +1712,7 @@
   }
 
   function answerText(r, order, ch, it) {
-    const ty = it && it.typed ? "「" + esc(it.typed) + "」 · " : "";
+    const ty = it && it.typed ? "「" + esc(r.q.lsn ? typedShow(it.typed) : it.typed) + "」 · " : "";
     if (ch === null || ch === undefined) return ty ? ty + "채점 안 함" : "없음";
     if (ch === "ok") return ty + (it && it.auto ? "모범 답안과 같음" : "스스로 채점: 맞힘");
     if (ch === "bad") return ty + "스스로 채점: 틀림";
@@ -1536,9 +1729,10 @@
       const order = stale ? range(r.q.o.length) : (it.order || range(r.q.o.length));
       const exam = isExam(r.quiz);
       const rightTxt = exam || qType(r.q) === "self" ? fmt(r.q.h || "") : answerText(r, order, r.q.a);
+      if (r.q.lsn) r.clip = it.clip;
       return '<details class="card review-item"' + (it.correct ? "" : " open") + ">" +
         '<summary><span class="mark ' + (it.correct ? "ok" : "bad") + '">' + (it.correct ? "○" : "✕") + "</span>" +
-          '<div><div class="rq">' + (i + 1) + ". " + fmt(stemOf(qStem(r.q).replace("[공통 지문] ", ""))) + "</div>" +
+          '<div><div class="rq">' + (i + 1) + ". " + (r.q.lsn ? "듣기 · " + fmt(r.q.h) : fmt(stemOf(qStem(r.q).replace("[공통 지문] ", "")))) + "</div>" +
           (srcLine(r, isMix(att.quizId) || att.mode === "wrong") ? '<div class="ra from"><b>출처</b> ' + srcLine(r, isMix(att.quizId) || att.mode === "wrong") + "</div>" : "") +
           '<div class="ra">' +
             "내 답 " + (stale ? "(문항이 개정되어 예전 선택을 표시하지 못함)" : answerText(r, order, it.chosen, it)) +
@@ -1579,7 +1773,7 @@
         "</dl>" +
         '<div class="actions">' +
           (!isMix(att.quizId) && wrongN && !att.legacy ? '<button class="btn" data-act="wrong" data-id="' + att.quizId + '">틀린 ' + wrongN + "문제 다시</button>" : "") +
-          (canRetry ? '<button class="btn primary" data-act="start" data-id="' + att.quizId + '">' + (isMix(att.quizId) ? "새 랜덤 20문제" : "전체 다시 풀기") + "</button>" : "") +
+          (canRetry ? '<button class="btn primary" data-act="start" data-id="' + att.quizId + '">' + (isMix(att.quizId) ? "새 랜덤 20문제" : isListen(BY_ID[att.quizId]) ? "새 무작위 20곡" : "전체 다시 풀기") + "</button>" : "") +
           '<button class="btn" data-act="history">기록</button>' +
           '<button class="btn" data-act="home">과목 선택</button>' +
         "</div></div>" +
@@ -1878,7 +2072,7 @@
         if (weak.length) {
           html += '<div class="weak"><div class="hint">자주 틀린 문항</div>' + weak.map(function (w) {
             const r = qByKey(w.key);
-            return "<div><b>" + w.s.wrong + "/" + w.s.seen + "</b> · " + esc(qNumLabel(r)) + " " + fmt(stemOf(qStem(r.q).replace("[공통 지문] ", ""))) + "</div>";
+            return "<div><b>" + w.s.wrong + "/" + w.s.seen + "</b> · " + (r.q.lsn ? fmt(r.q.h) : esc(qNumLabel(r)) + " " + fmt(stemOf(qStem(r.q).replace("[공통 지문] ", "")))) + "</div>";
           }).join("") + "</div>";
         }
       }
@@ -1971,9 +2165,14 @@
     let pBusy = false, pAgain = false, pTimer = null;
     function sig(o) { return Object.keys(o || {}).sort().map(function (id) { return id + ":" + ((o[id] && o[id].upd) || 0); }).join(","); }
     function delSig(o) { return Object.keys(o || {}).sort().map(function (id) { return id + ":" + o[id]; }).join(","); }
+    // 슬라이드 읽기 기록(reading, 2026-12-01)도 progress.json에 함께 둔다: 강의록마다 upd가 늦은 쪽이 이긴다
+    function rSig(o) { return Object.keys(o || {}).sort().map(function (id) { return id + ":" + ((o[id] && o[id].upd) || 0); }).join(","); }
     function mergeProgress(remote) {
-      const rs = (remote && remote.sessions) || {}, rd = (remote && remote.del) || {};
+      const rs = (remote && remote.sessions) || {}, rd = (remote && remote.del) || {}, rr = (remote && remote.reading) || {};
       let changed = false;
+      Object.keys(rr).forEach(function (id) {
+        if (rr[id] && (!reading[id] || (rr[id].upd || 0) > (reading[id].upd || 0))) { reading[id] = rr[id]; changed = true; }
+      });
       Object.keys(rd).forEach(function (id) { if ((sessDel[id] || 0) < rd[id]) { sessDel[id] = rd[id]; changed = true; } });
       Object.keys(rs).forEach(function (id) {
         const r = rs[id], l = sessions[id];
@@ -1994,10 +2193,10 @@
           const cur = await readJSON("progress.json");
           if (mergeProgress(cur.data)) { changedLocal = true; }
           Object.keys(sessDel).forEach(function (id) { if (sessDel[id] < keep) delete sessDel[id]; });
-          if (changedLocal) saveSessions();
-          const same = cur.data && sig(cur.data.sessions) === sig(sessions) && delSig(cur.data.del) === delSig(sessDel);
+          if (changedLocal) { saveSessions(); save(KEY.reading, reading); }
+          const same = cur.data && sig(cur.data.sessions) === sig(sessions) && delSig(cur.data.del) === delSig(sessDel) && rSig(cur.data.reading) === rSig(reading);
           if (same) break;
-          if (await writeJSON("progress.json", { sessions: sessions, del: sessDel }, cur.sha, "진행 " + Object.keys(sessions).length + "건")) break;
+          if (await writeJSON("progress.json", { sessions: sessions, del: sessDel, reading: reading }, cur.sha, "진행 " + Object.keys(sessions).length + "건")) break;
         }
       } catch (e) { /* 진행 동기화가 실패해도 이 기기에는 그대로 남아 있다 */ }
       pBusy = false;
@@ -2071,6 +2270,365 @@
     rd.readAsText(f);
   }
 
+  // ---------- 슬라이드 보기(2026-12-01 사용자 지시: 슬라이드 읽은 수 체크 + 회독 수 직접 수정) ----------
+  // 강의록(lecnotes.js의 kind "lecture", img·pages는 _tools/slides_build.py가 적는다)을 사이트 안에서 한 쪽씩 넘겨 본다.
+  // 그림이 뜬 뒤 1초 넘게 본 쪽을 읽음으로 표시하고(rdMark), 모든 쪽을 읽으면 회독 수가 1 오른다. 회독 수는 −·+로 직접 고친다.
+  // 아래 쪽 번호 칸은 읽은 쪽이 진하게 보이고 누르면 그 쪽으로 간다. 마지막으로 본 쪽을 기억해 '이어 읽기'로 이어 본다
+  let slideId = null, slidePage = 1, slideTimer = null;
+  function docById(id) { return (window.QUIZ_DOCS || []).filter(function (d) { return d.id === id; })[0] || null; }
+  function slideSrc(d, p) { return "img/" + d.subjectId + "/" + d.img + "/p" + String(p).padStart(2, "0") + ".jpg"; }
+  function renderSlides(id, page) {
+    const d = docById(id);
+    if (!d || !d.pages) return renderHome();
+    setNav("");
+    const r = rdOf(id);
+    if (!page) page = slideId === id ? slidePage : (r.last || 1);
+    page = Math.max(1, Math.min(d.pages, page));
+    slideId = id; slidePage = page;
+    const sname = SUBJ[d.subjectId] ? SUBJ[d.subjectId].name : "";
+    const isSeen = function (p) { return r.full || (r.seen || []).indexOf(p) >= 0; };
+    setHTML('<p class="ov-kicker">' + esc(sname) + " · " + esc(d.week) + (d.prof ? " · " + esc(d.prof) : "") + " · 강의록</p>" +
+      "<h1>" + esc(d.title) + (d.label ? ' <span class="hint">' + esc(d.label) + "</span>" : "") + "</h1>" +
+      '<div class="sl-bar">' +
+        '<button class="btn small" data-act="slprev"' + (page <= 1 ? " disabled" : "") + ">이전</button>" +
+        '<span class="sl-pg"><b>' + page + "</b> / " + d.pages + "</span>" +
+        '<button class="btn small" data-act="slnext"' + (page >= d.pages ? " disabled" : "") + ">다음</button>" +
+        '<span class="sl-rd" id="slRd">' + esc(rdText(d)) + "</span>" +
+        '<span class="sl-pass">회독 <button class="btn small" data-act="slpass" data-v="-1" title="회독 수 줄이기">−</button>' +
+          '<b id="slPass">' + (r.passes || 0) + '</b><button class="btn small" data-act="slpass" data-v="1" title="회독 수 늘리기">+</button></span>' +
+        '<span class="sl-sp"></span>' +
+        '<button class="btn small" data-act="slclear">이번 회독 표시 지우기</button>' +
+        '<button class="btn small" data-act="doc" data-id="' + esc(d.id) + '">PDF 받기</button>' +
+        '<button class="btn small" data-act="home">과목으로</button>' +
+      "</div>" +
+      '<div class="sl-view"><img data-img="' + esc(slideSrc(d, page)) + '" alt="' + page + '쪽">' +
+        '<button type="button" class="sl-hit prev" data-act="slprev" aria-label="이전 쪽"></button>' +
+        '<button type="button" class="sl-hit next" data-act="slnext" aria-label="다음 쪽"></button></div>' +
+      '<p class="hint sl-help" id="slHelp">←·→ 키나 그림의 왼쪽·오른쪽을 눌러 넘깁니다. 1초 넘게 본 쪽은 읽음으로 표시되고, 모든 쪽을 읽으면 회독 수가 1 오릅니다. 회독 수는 −·+로 직접 고칠 수 있습니다.</p>' +
+      '<div class="sl-strip" id="slStrip">' + range(d.pages).map(function (i) {
+        const p = i + 1;
+        return '<button type="button" class="' + (isSeen(p) ? "seen" : "") + (p === page ? " cur" : "") + '" data-act="slgo" data-p="' + p + '">' + p + "</button>";
+      }).join("") + "</div>");
+    // 마지막으로 본 쪽(이 기기에서 이어 읽기용 — 고친 시각은 바꾸지 않아 동기화를 일으키지 않는다)
+    if (r.last !== page) { reading[id] = Object.assign({}, r, { last: page }); save(KEY.reading, reading); }
+    clearTimeout(slideTimer);
+    const im = app.querySelector(".sl-view img");
+    if (im && !window.QUIZ_LOCKED) {
+      const arm = function () { clearTimeout(slideTimer); slideTimer = setTimeout(function () { markSlide(d, page); }, 1000); };
+      if (im.complete && im.naturalWidth) arm(); else im.addEventListener("load", arm);
+    }
+    if (page < d.pages) imgURL(slideSrc(d, page + 1)).then(function (u) { new Image().src = u; }, function () {});   // 다음 쪽 미리 받기
+    const cur = app.querySelector(".sl-strip .cur");
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+  }
+  function slideStep(dd) {
+    const d = docById(slideId); if (!d) return;
+    const p = slidePage + dd;
+    if (p >= 1 && p <= d.pages) renderSlides(d.id, p);
+  }
+  function slideUI(d) {
+    const r = rdOf(d.id);
+    const strip = document.getElementById("slStrip");
+    if (strip) Array.prototype.forEach.call(strip.querySelectorAll("button"), function (b) { b.classList.toggle("seen", !!r.full || (r.seen || []).indexOf(+b.dataset.p) >= 0); });
+    const t = document.getElementById("slRd"); if (t) t.textContent = rdText(d);
+    const p = document.getElementById("slPass"); if (p) p.textContent = r.passes || 0;
+  }
+  function markSlide(d, page) {
+    if (slideId !== d.id || slidePage !== page || !app.querySelector(".sl-view")) return;
+    const done = rdMark(d, page);
+    slideUI(d);
+    if (done) { const h = document.getElementById("slHelp"); if (h) h.innerHTML = "<b>" + rdOf(d.id).passes + "회독을 마쳤습니다.</b> 다시 읽기 시작하면 새 회독으로 쪽 표시를 비웁니다."; }
+  }
+
+  // ---------- 듣기 평가: 듣기 목록 화면(2026-12-01) ----------
+  // 학습지 링크대로(학습지 영상, 링크 지점부터 3분) 듣는다. 위에 플레이어, 옆에 지금 곡·구간 막대·단추, 아래에 곡 목록 표.
+  // 들은 곡은 이 브라우저(계정별)에 기억한다(mq_ls_seen). 곡명 가리기를 켜면 목록과 지금 곡의 곡명을 가린다('곡명 보기'로 그 곡만 연다)
+  let lsCur = 0, lsAuto = false, lsLoop = false, lsPage = null;
+  const lsOpen = {};
+  function renderListen(id) {
+    const L = LBY[id];
+    if (!L) return renderHome();
+    setNav("");
+    lsPage = id;
+    const subjName = SUBJ[L.subjectId] ? SUBJ[L.subjectId].name : "";
+    const seen = load(KEY.lsSeen, {});
+    const hide = !!settings.lsHide, fc = settings.lsFilter || "";
+    if (lsCur >= L.items.length) lsCur = 0;
+    const comps = [];
+    L.items.forEach(function (it) { if (comps.indexOf(it.comp) < 0) comps.push(it.comp); });
+    const it = L.items[lsCur], st = lsStudyOf(it), pl = lsStudyPlay(it);   // pl: 사이트 안에서 틀 영상(학습지 영상이 막혀 있으면 다른 연주)
+    const nSeen = L.items.filter(function (x) { return seen[x.k]; }).length;
+    const showT = !hide || lsOpen[it.k];
+    let html = '<p class="ov-kicker">' + esc(subjName) + " · " + esc(L.title) + "</p><h1>듣기 목록</h1>" +
+      '<p class="sub">학습지 링크 지점부터 3분씩 들어 보세요. ' + L.items.length + '곡 · 들은 곡 <span id="lsSeenN">' + nSeen + "</span>곡</p>" +
+      (L.note ? '<details class="ov-note"><summary>목록 설명</summary><p>' + esc(L.note) + "</p></details>" : "") +
+      '<div class="ls-study">' +
+        '<div class="ls-slot study" data-mode="study" data-key="' + esc(it.k) + '" data-vid="' + esc(pl.id) + '" data-s="' + pl.s + '" data-e="' + pl.e + '"' + (lsAuto ? ' data-auto="1"' : "") + "></div>" +
+        '<div class="ls-now">' +
+          '<div class="ls-now-c">' + (lsCur + 1) + ". " + esc(it.comp) + "</div>" +
+          '<div class="ls-now-t">' + (showT ? esc(it.title) + (it.detail ? ' <span class="hint">' + esc(it.detail) + "</span>" : "") : '<button class="btn small" data-act="lsreveal">곡명 보기</button>') + "</div>" +
+          '<div class="ls-now-m">' + esc(st.by) + (it.noLink ? " · 학습지에 링크가 없는 곡이라 따로 고른 영상" : "") + "</div>" +
+          (pl !== st ? '<p class="ls-note">학습지 영상은 소유자가 다른 사이트에서 재생을 막아 두어 여기서 틀 수 없습니다. \'YouTube에서 열기\'로 학습지 링크를 들으세요. 위 플레이어는 대신 ' + esc(pl.by) + " 연주입니다.</p>" : "") +
+          '<div class="ls-bar"><i id="lsStudyBar"></i></div><div class="hint ls-time" id="lsStudyTime">구간 ' + lsSpan(pl) + "</div>" +
+          '<div class="ls-now-b"><button class="btn small primary" data-act="lsrestart">링크 지점부터 재생</button>' +
+            '<label class="ls-loop"><input type="checkbox" id="lsLoop"' + (lsLoop ? " checked" : "") + "> 3분 구간 반복</label></div>" +
+          '<div class="ls-now-b"><button class="btn small" data-act="lsprev">이전 곡</button><button class="btn small" data-act="lsnext">다음 곡</button>' +
+            '<a class="btn small" href="' + esc(ytURL(st.id, st.s)) + '" target="_blank" rel="noopener">YouTube에서 열기</a></div>' +
+          '<div class="ls-msg" id="lsMsg"></div>' +
+        "</div></div>" +
+      '<div class="ls-filter"><label>작곡가 <select id="lsFilter"><option value="">전체</option>' +
+        comps.map(function (c) { return '<option value="' + esc(c) + '"' + (c === fc ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select></label>" +
+        '<label><input type="checkbox" id="lsHide"' + (hide ? " checked" : "") + "> 곡명 가리기</label>" +
+        '<span></span><button class="btn small primary" data-act="start" data-id="' + esc(L.id) + '">듣기 퀴즈</button></div>' +
+      '<table class="hist ls-list"><thead><tr><th>#</th><th>작곡가</th><th>곡명</th><th>구간</th><th>들음</th></tr></thead><tbody>' +
+        L.items.map(function (x, i) {
+          if (fc && x.comp !== fc) return "";
+          const v = lsStudyOf(x);
+          return '<tr class="ls-row' + (i === lsCur ? " cur" : "") + '" data-act="lspick" data-i="' + i + '"><td>' + (i + 1) + "</td><td>" + esc(x.comp) + "</td><td>" +
+            (!hide || lsOpen[x.k] ? esc(x.title) + (x.noLink ? ' <span class="hint">링크 없음</span>' : "") : '<span class="hint">가림</span>') +
+            "</td><td>" + lsSpan(v) + '</td><td class="ls-seen" data-k="' + esc(x.k) + '">' + (seen[x.k] ? "✓" : "") + "</td></tr>";
+        }).join("") + "</tbody></table>";
+    lsAuto = false;
+    setHTML(html);
+    const f = document.getElementById("lsFilter");
+    if (f) f.onchange = function () { settings.lsFilter = f.value; saveSettings(); renderListen(id); };
+    const h = document.getElementById("lsHide");
+    if (h) h.onchange = function () { settings.lsHide = h.checked; saveSettings(); renderListen(id); };
+    const lp = document.getElementById("lsLoop");
+    if (lp) lp.onchange = function () { lsLoop = lp.checked; LS.setLoop(lsLoop); };
+    LS.setLoop(lsLoop);
+    LS.onSeen = function (k) {
+      const s = load(KEY.lsSeen, {});
+      if (s[k]) return;
+      s[k] = Date.now(); save(KEY.lsSeen, s);
+      const cell = app.querySelector('.ls-seen[data-k="' + k + '"]'); if (cell) cell.textContent = "✓";
+      const nEl = document.getElementById("lsSeenN"); if (nEl) nEl.textContent = L.items.filter(function (x) { return s[x.k]; }).length;
+    };
+  }
+  function lsStep(id, d) {
+    const L = LBY[id]; if (!L) return;
+    const fc = settings.lsFilter || "";
+    const idx = L.items.map(function (x, i) { return !fc || x.comp === fc ? i : -1; }).filter(function (i) { return i >= 0; });
+    if (!idx.length) return;
+    const p = idx.indexOf(lsCur);
+    lsCur = idx[p < 0 ? 0 : (p + d + idx.length) % idx.length];
+    lsAuto = true; renderListen(id);
+  }
+
+  // ---------- 듣기 평가: 플레이어(YouTube IFrame API) ----------
+  // 플레이어(iframe)는 #app 밖의 #lsHost 하나뿐이다. 화면을 그릴 때마다(setHTML → LS.sync) 그 화면의 자리(.ls-slot) 위로 옮겨 놓고,
+  // 자리가 없으면 화면 밖으로 치우고 멈춘다(#app을 다시 그려도 iframe이 새로 만들어지지 않게).
+  // 퀴즈 자리(data-mode="quiz")에서는 가림막(.ls-cover)으로 영상을 가리고 소리만 들려준다 — 2026-12-01 사용자 결정:
+  // "YouTube를 가릴 수 있으면 mp3를 받지 않고 그렇게 한다". 가림막 안의 재생 단추는 이 모듈이 직접 다룬다.
+  // 학습 자리(data-mode="study")는 영상을 그대로 보이고 [s, e] 구간을 넘으면 멈춘다(반복이면 s로 돌아간다).
+  const LS = (function () {
+    let host = null, cover = null, player = null, ready = false, apiLoading = false;
+    const apiWait = [], playerWait = [];
+    let cur = null, shown = false, playing = false, tick = null, kick = null, loop = false, raf = 0;
+    const api = { onSeen: null, onSwap: null };
+    function ensureHost() {
+      if (host) return;
+      host = document.createElement("div"); host.id = "lsHost"; host.className = "ls-host";
+      host.innerHTML = '<div class="ls-frame"><div id="lsYT"></div></div><div class="ls-cover"></div>';
+      document.body.appendChild(host);
+      cover = host.querySelector(".ls-cover");
+      cover.addEventListener("click", function (e) {
+        const b = e.target.closest("[data-ls]");
+        if (!b) return;
+        const a = b.dataset.ls;
+        if (a === "play") toggle(); else if (a === "again") playClip(); else if (a === "swap" && api.onSwap) api.onSwap(cur && cur.id);
+      });
+      window.addEventListener("resize", place);
+      window.addEventListener("load", place);
+      if (window.ResizeObserver) new ResizeObserver(place).observe(app);
+    }
+    function loadAPI(cb) {
+      if (window.YT && window.YT.Player) return cb();
+      apiWait.push(cb);
+      if (apiLoading) return;
+      apiLoading = true;
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = function () { if (prev) { try { prev(); } catch (e) { /* ignore */ } } apiWait.splice(0).forEach(function (f) { f(); }); };
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api"; s.async = true;
+      s.onerror = function () { apiLoading = false; msg("YouTube를 불러오지 못했습니다. 인터넷 연결을 확인하세요."); };
+      document.head.appendChild(s);
+    }
+    function withPlayer(cb) {
+      if (player && ready) return cb();
+      playerWait.push(cb);
+      if (player) return;
+      loadAPI(function () {
+        if (player) return;
+        const pv = { playsinline: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, disablekb: 1 };
+        if (/^https?:$/.test(location.protocol)) pv.origin = location.origin;
+        player = new window.YT.Player("lsYT", { width: "100%", height: "100%", playerVars: pv,
+          events: {
+            onReady: function () { ready = true; playerWait.splice(0).forEach(function (f) { f(); }); },
+            onStateChange: onState, onError: onErr
+          } });
+      });
+    }
+    // cueVideoById 바로 뒤에 loadVideoById를 부르면 플레이어가 '대기(CUED)'에 멈춰 재생되지 않는다(2026-12-01 확인).
+    // 그래서 영상을 걸어 둔(cue) 직후의 재생 요청은 CUED 상태가 오거나 2초가 지날 때까지 미뤘다가 부른다
+    let cueing = false, cueTimer = null;
+    const afterCue = [];
+    function cue(id, s) {
+      cueing = true; clearTimeout(cueTimer);
+      cueTimer = setTimeout(cueDone, 2000);
+      player.cueVideoById({ videoId: id, startSeconds: s });
+    }
+    function cueDone() { cueing = false; clearTimeout(cueTimer); afterCue.splice(0).forEach(function (f) { f(); }); }
+    function load(fn) { withPlayer(function () { if (cueing) afterCue.push(fn); else fn(); }); }
+    function onState(e) {
+      const S = window.YT.PlayerState;
+      if (e.data === S.CUED && cueing) cueDone();
+      if (e.data === S.PLAYING) {
+        playing = true; clearTimeout(kick); hint("");
+        if (cover) cover.classList.remove("pass");
+        if (cur && cur.mode === "study" && api.onSeen) api.onSeen(cur.key);
+        startTick();
+      } else if (e.data === S.PAUSED || e.data === S.ENDED || e.data === S.CUED) playing = false;
+      draw();
+    }
+    function onErr(e) {
+      const c = e && e.data;
+      playing = false; clearTimeout(kick);
+      msg(c === 101 || c === 150 ? "이 영상은 다른 사이트에서 재생할 수 없게 막혀 있습니다." :
+        c === 100 ? "영상이 지워졌거나 비공개로 바뀌었습니다." :
+        c === 153 ? "파일로 연 사이트(로컬판)에서는 YouTube가 재생되지 않습니다. 공개 사이트에서 이용하세요." :
+        "영상을 재생하지 못했습니다(오류 " + c + ").", cur && cur.mode === "quiz" && !!api.onSwap);
+    }
+    // 안내(가림막 안 또는 학습 화면의 #lsMsg). swap: 다른 연주로 바꾸는 단추를 함께 보인다
+    function msg(t, swap) {
+      const box = cur && cur.mode === "quiz" && cover ? cover.querySelector(".ls-msg") : document.getElementById("lsMsg");
+      if (box) box.innerHTML = t ? esc(t) + (swap ? ' <button class="btn small" data-ls="swap">다른 연주로 바꾸기</button>' : "") : "";
+      if (t && cur && cur.mode === "quiz" && host) host.classList.add("covered");
+    }
+    function hint(t) {
+      const box = cur && cur.mode === "quiz" && cover ? cover.querySelector(".ls-hint") : null;
+      if (box) box.textContent = t || "";
+    }
+    function coverHTML() {
+      return '<div class="ls-cv-in"><div class="ls-cv-t">소리만 재생합니다</div>' +
+        '<div class="ls-cv-s">영상은 답을 낸 뒤에 볼 수 있습니다</div>' +
+        '<div class="ls-cv-bar"><i></i></div>' +
+        '<div class="ls-cv-row"><button type="button" class="btn primary" data-ls="play">재생</button><button type="button" class="btn" data-ls="again">처음부터</button>' +
+          '<span class="ls-cv-time">0:00 / 0:' + String(cur.d).padStart(2, "0") + "</span></div>" +
+        '<div class="ls-hint hint"></div><div class="ls-msg"></div></div>';
+    }
+    function startTick() { if (!tick) tick = setInterval(function () { enforce(); draw(); }, 200); }
+    function stopTick() { clearInterval(tick); tick = null; }
+    function now() { try { return player && ready ? player.getCurrentTime() : 0; } catch (e) { return 0; } }
+    function enforce() {
+      if (!cur || !playing || !player) return;
+      const t = now();
+      if (cur.mode === "quiz" && !shown && t >= cur.s + cur.d) player.pauseVideo();
+      if (cur.mode === "study" && t >= cur.e) { if (loop) player.seekTo(cur.s, true); else player.pauseVideo(); }
+    }
+    function draw() {
+      if (!cur) return;
+      const t = cur.loaded ? now() : cur.s;
+      if (cur.mode === "quiz" && cover) {
+        const p = Math.min(cur.d, Math.max(0, t - cur.s));
+        const bar = cover.querySelector(".ls-cv-bar i"), tm = cover.querySelector(".ls-cv-time"), pb = cover.querySelector('[data-ls="play"]');
+        if (bar) bar.style.width = (p / cur.d * 100) + "%";
+        if (tm) tm.textContent = fmtClock(p) + " / " + fmtClock(cur.d);
+        if (pb) pb.textContent = playing ? "멈춤" : p > 0.5 && p < cur.d - 0.5 ? "계속" : "재생";
+        // 영상 앞에 광고가 붙으면 그동안 시계가 0:00에 머문다(광고 소리가 먼저 나온다)
+        const waitAd = playing && cur.loaded && t < cur.s - 1;
+        if (waitAd) { hint("광고나 영상을 불러오는 중입니다. 끝나면 곡이 나옵니다."); cur.adHint = true; }
+        else if (cur.adHint) { hint(""); cur.adHint = false; }
+      } else if (cur.mode === "study") {
+        const bar = document.getElementById("lsStudyBar"), tm = document.getElementById("lsStudyTime");
+        const span = Math.max(1, cur.e - cur.s), p = Math.min(span, Math.max(0, t - cur.s));
+        if (bar) bar.style.width = (cur.loaded ? p / span * 100 : 0) + "%";
+        if (tm) tm.textContent = (cur.loaded ? fmtClock(t) + " · " : "") + "구간 " + fmtClock(cur.s) + "–" + fmtClock(cur.e) + (loop ? " · 반복" : "");
+      }
+    }
+    // 휴대폰처럼 스크립트로 재생을 시작하지 못하는 경우: 가림막을 통과시켜 플레이어를 직접 한 번 누르게 한다
+    function watchStart() {
+      clearTimeout(kick);
+      kick = setTimeout(function () {
+        if (playing || !cur || cur.mode !== "quiz") return;
+        hint("재생이 시작되지 않으면 이 칸을 한 번 누르세요.");
+        if (cover) cover.classList.add("pass");
+      }, 4000);
+    }
+    function playClip() {
+      if (!cur || cur.mode !== "quiz") return;
+      msg("");
+      load(function () {
+        player.loadVideoById({ videoId: cur.id, startSeconds: cur.s, endSeconds: cur.s + cur.d });
+        cur.loaded = true; startTick(); watchStart();
+      });
+    }
+    function toggle() {
+      if (playing) { player.pauseVideo(); return; }
+      if (!cur || !cur.loaded) return playClip();
+      const t = now();
+      if (t >= cur.s + cur.d - 0.3 || t < cur.s - 1) return playClip();
+      player.playVideo(); startTick(); watchStart();
+    }
+    function place() {
+      if (raf) return;
+      raf = requestAnimationFrame(function () {
+        raf = 0;
+        const slot = app.querySelector(".ls-slot");
+        if (!host || !slot) return;
+        const r = slot.getBoundingClientRect();
+        host.style.left = (r.left + window.scrollX) + "px"; host.style.top = (r.top + window.scrollY) + "px";
+        host.style.width = r.width + "px"; host.style.height = r.height + "px";
+      });
+    }
+    // 화면을 그린 뒤마다 부른다: 자리를 찾아 플레이어를 옮기고, 자리에 걸린 영상이 바뀌었으면 새로 건다
+    api.sync = function () {
+      const slot = app.querySelector(".ls-slot");
+      if (!slot) {
+        if (host) { host.classList.remove("on"); host.style.left = "-10000px"; }
+        if (player && ready && playing) player.pauseVideo();
+        stopTick(); clearTimeout(kick);
+        return;
+      }
+      ensureHost();
+      const d = slot.dataset, k = d.mode + "|" + d.key + "|" + d.vid + "|" + d.s;
+      if (!cur || cur.k !== k) {
+        if (player && ready && playing) player.pauseVideo();
+        clearTimeout(kick);
+        cur = { k: k, mode: d.mode, key: d.key, id: d.vid, s: +d.s, e: +(d.e || 0), d: +(d.d || LS_DUR), loaded: false };
+        shown = d.shown === "1"; playing = false;
+        cover.className = "ls-cover";
+        cover.innerHTML = cur.mode === "quiz" ? coverHTML() : "";
+        // 학습 화면은 영상을 걸어 두고(목록에서 고른 곡이면 바로 재생), 퀴즈는 가려져 있으니 '재생'을 누를 때 건다
+        const auto = cur.mode === "study" && d.auto === "1";
+        const c0 = cur;
+        if (cur.mode === "study") withPlayer(function () {
+          if (cur !== c0) return;
+          if (auto) { player.loadVideoById({ videoId: cur.id, startSeconds: cur.s }); cur.loaded = true; startTick(); }
+          else cue(cur.id, cur.s);
+        });
+      } else if (d.shown === "1") shown = true;
+      host.classList.toggle("covered", cur.mode === "quiz" && !shown);
+      host.classList.add("on");
+      place(); draw();
+    };
+    // 퀴즈에서 가림막을 걷고 보여 준다. v가 있으면 그 영상(학습지 영상)으로 바꿔 그 구간 처음부터
+    api.reveal = function (v) {
+      if (!cur || cur.mode !== "quiz") return;
+      shown = true; host.classList.remove("covered"); msg("");
+      load(function () {
+        player.loadVideoById({ videoId: v ? v.id : cur.id, startSeconds: v ? v.s : cur.s });
+        cur.loaded = true; startTick();
+      });
+    };
+    api.playStudy = function () {
+      if (!cur || cur.mode !== "study") return;
+      load(function () { player.loadVideoById({ videoId: cur.id, startSeconds: cur.s }); cur.loaded = true; startTick(); });
+    };
+    api.setLoop = function (b) { loop = !!b; draw(); };
+    return api;
+  })();
+
   // ---------- events ----------
   app.addEventListener("click", function (e) {
     const thumb = e.target.closest(".thumb");
@@ -2080,18 +2638,48 @@
     const g = e.target.closest("[data-grade]");
     if (g && !g.disabled) {
       settings.grade = g.dataset.grade; settings.subject = null; ensureSelection();
-      return document.getElementById("navHistory").classList.contains("active") ? renderHistory() : document.getElementById("navLec").classList.contains("active") ? renderLectures() : renderHome();
+      return document.getElementById("navHistory").classList.contains("active") ? renderHistory() : renderHome();
     }
     const sb = e.target.closest("[data-subject]");
     if (sb && !sb.disabled) {
       settings.subject = sb.dataset.subject; saveSettings();
-      return document.getElementById("navHistory").classList.contains("active") ? renderHistory() : document.getElementById("navLec").classList.contains("active") ? renderLectures() : renderHome();
+      return document.getElementById("navHistory").classList.contains("active") ? renderHistory() : renderHome();
     }
     const b = e.target.closest("[data-act]");
     if (!b || b.disabled) return;
     const act = b.dataset.act, id = b.dataset.id;
     if (window.QUIZ_LOCKED && act !== "home") return askLogin();
     if (act === "admin") return renderAdmin(b.dataset.tab);
+    // 슬라이드 보기(2026-12-01)
+    if (act === "slides") { renderSlides(id); window.scrollTo({ top: 0 }); return; }
+    if (act === "slprev" || act === "slnext") return slideStep(act === "slprev" ? -1 : 1);
+    if (act === "slgo") return renderSlides(slideId, +b.dataset.p);
+    if (act === "slpass") {
+      const d = docById(slideId); if (!d) return;
+      const r = Object.assign({}, rdOf(d.id));
+      r.passes = Math.max(0, (r.passes || 0) + (+b.dataset.v));
+      rdPut(d.id, r); slideUI(d); return;
+    }
+    if (act === "slclear") {
+      const d = docById(slideId); if (!d) return;
+      if (!confirm("이번 회독에서 읽은 쪽 표시를 지울까요? 회독 수는 그대로입니다.")) return;
+      rdPut(d.id, Object.assign({}, rdOf(d.id), { seen: [], full: false })); slideUI(d); return;
+    }
+    // 듣기 평가(2026-12-01): 듣기 목록 화면과 퀴즈의 플레이어 단추
+    if (act === "lstudy") { renderListen(id); window.scrollTo({ top: 0 }); return; }
+    if (act === "lspick") { const i = +b.dataset.i; if (i === lsCur) LS.playStudy(); else { lsCur = i; lsAuto = true; renderListen(lsPage); } return; }
+    if (act === "lsrestart") return LS.playStudy();
+    if (act === "lsprev" || act === "lsnext") return lsStep(lsPage, act === "lsprev" ? -1 : 1);
+    if (act === "lsreveal") { const L = LBY[lsPage]; if (L) { lsOpen[L.items[lsCur].k] = true; renderListen(lsPage); } return; }
+    if (act === "lsshow" || act === "lsstudy") {
+      if (!session) return;
+      const key = session.keys[session.pos], r = qByKey(key);
+      if (!r || !r.q.lsn) return;
+      session.lsShown = session.lsShown || {}; session.lsShown[key] = true; persist();
+      const slot = app.querySelector(".ls-slot"); if (slot) slot.dataset.shown = "1";
+      LS.reveal(act === "lsstudy" ? lsStudyOf(r.q.lsn) : null);
+      return;
+    }
     if (act === "start") renderOverview(id, "full");
     else if (act === "print") { if (window.QuizPrint) window.QuizPrint.open(id); }
     else if (act === "doc") downloadDoc(id, b);
@@ -2136,7 +2724,6 @@
   document.getElementById("homeBtn").onclick = function () { renderHome(); };
   document.getElementById("navHome").onclick = function () { renderHome(); };
   document.getElementById("navHistory").onclick = function () { if (window.QUIZ_LOCKED) return askLogin(); renderHistory(); };
-  document.getElementById("navLec").onclick = function () { renderLectures(); };   // 로그인 전에도 목록은 보이고, 받기를 누르면 로그인 창
   // 로그인 전: 누르면 로그인 창(가입했지만 승인 전이면 승인 대기 안내)
   function askLogin() {
     if (!window.QuizAuth || !window.QuizAuth.enabled()) return;
@@ -2159,6 +2746,12 @@
 
   document.addEventListener("keydown", function (e) {
     if (!lb.hidden) { if (e.key === "Escape") closeLightbox(); return; }
+    // 슬라이드 보기: ←·→(PageUp·PageDown)로 넘긴다
+    if (slideId && app.querySelector(".sl-view") && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+      if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); slideStep(-1); }
+      else if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); slideStep(1); }
+      return;
+    }
     if (!session || !document.querySelector(".qcard")) return;
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
     const key = session.keys[session.pos];
@@ -2219,6 +2812,18 @@
         DOCS[qz.subjectId + "-" + d.lec] = { week: qz.week, title: d.title, label: qz.week + " " + d.title.split(" (")[0] };
       });
     });
+    // 듣기 평가(data/cc/listen.js, 게시본은 d.bin의 listen): 듣기 퀴즈를 BY_ID에 올린다(QUIZ_BANK에는 넣지 않는다)
+    LISTEN = window.QUIZ_LOCKED ? [] : (window.QUIZ_LISTEN || []);
+    LISTEN.forEach(function (L) { LBY[L.id] = L; BY_ID[L.id] = listenQuiz(L); });
+    // 퀴즈 중 영상이 재생되지 않으면(퍼가기 금지·삭제) 그 곡의 다른 연주로 바꾼다
+    LS.onSwap = function (badId) {
+      if (!session || !document.querySelector(".qcard")) return;
+      const key = session.keys[session.pos], r = qByKey(key);
+      if (!r || !r.q.lsn) return;
+      session.clips = session.clips || {};
+      session.clips[key] = pickClip(r.q.lsn, badId);
+      persist(); renderQuiz();
+    };
     migrate();
     { const hh = rawHistory(); if (hh.length) saveHistory(hh); }   // 깨진 주 저장소를 복사본으로 고치고, 복사본(IndexedDB)을 채운다
     loadSessions();
