@@ -306,6 +306,8 @@
   // r: qByKey 결과. lec: 강의 연습 문제도 출처를 보일지(랜덤·오답 다시)
   function srcLine(r, lec) {
     const q = r.q, qz = r.quiz;
+    // 출제 교수를 따지지 않는 과목(생명과학의세계처럼 여러 교수가 나눠 가르치고 기출에 교수 표시가 없는 과목, QUIZ_SUBJECTS의 noProf): 출처만 보인다(2026-12-01)
+    if (SUBJ[qz.subjectId] && SUBJ[qz.subjectId].noProf && q.srcs && q.srcs.length) return q.srcs.map(function (x) { return esc(String(x.s).replace(/ — Claude 보완$/, "")); }).join(SRC_EQ);
     if (q.srcs && q.srcs.length) return q.srcs.map(function (x) { return segHTML(String(x.s).replace(/ — Claude 보완$/, ""), x.pf, x.est); }).join(SRC_EQ);
     const m = String(q.q || "").match(SRC_TAG);
     if (m) return m[1].split(/\s*=\s*/).map(function (x) {
@@ -405,10 +407,12 @@
     const pp = String(page).padStart(2, "0");
     const subjName = SUBJ[sid] ? SUBJ[sid].name : sid;
     const exam = isExam(qz);
+    // 강의록이 아닌 근거 자료(생명과학의세계 정리본 등)는 과목의 refNames에 적은 이름으로 보인다(2026-12-01)
+    const rn = !qz && SUBJ[sid] && SUBJ[sid].refNames ? SUBJ[sid].refNames[lec] : null;
     return {
       src: "img/" + sid + "/" + lec + "/p" + pp + ".jpg",
-      label: (qz ? (exam ? "시험지" : (qz.label || qz.week)) : lec) + " p." + page,
-      long: (sid !== quiz.subjectId ? subjName + " " : "") + (qz ? (exam ? "기출 " : qz.week + " ") + qz.title : lec) + " · " + page + "쪽"
+      label: (qz ? (exam ? "시험지" : (qz.label || qz.week)) : rn || lec) + " p." + page,
+      long: (sid !== quiz.subjectId ? subjName + " " : "") + (qz ? (exam ? "기출 " : qz.week + " ") + qz.title : rn || lec) + " · " + page + "쪽"
     };
   }
   function thumbHTML(ref, cap) {
@@ -1142,7 +1146,12 @@
     docs = docs || [];
     const first = list[0];
     const hd = docs.filter(function (d) { return d.kind === "lecture"; })[0] || docs[0];
-    const base = !first ? hd.title : exam ? first.title.replace(/ \(Claude 보완\)$/, "") : first.title.replace(/ (?:\d+회|기출)$/, "");
+    // 한 주 차에 주제가 다른 세트가 여럿이면(생명과학의세계 5주 차 '면역과 알레르기 기출'·'바이러스 감염과 백신 기출', 2026-12-01)
+    // 카드 제목에 주제를 모두 적고, 줄마다 세트 제목을 그대로 보인다(회차·CBT·교수 구분 꼬리는 떼고 비교)
+    const topicOf = function (t) { return String(t).replace(/ \([^)]*\)$/, "").replace(/ (?:\d+회|기출)$/, ""); };
+    const topics = exam || !list.length ? [] : list.map(function (q) { return topicOf(q.title); }).filter(function (t, i, a) { return a.indexOf(t) === i; });
+    const mixed = topics.length > 1;
+    const base = !first ? hd.title : exam ? first.title.replace(/ \(Claude 보완\)$/, "") : mixed ? topics.join(" · ") : first.title.replace(/ (?:\d+회|기출)$/, "");
     // 이번 교수만 세트는 다른 교수 포함 세트 바로 앞에 둔다
     list = list.slice().sort(function (a, b) {
       const ka = a.exsetOf ? 1 : a.exset ? 2 : 0, kb = b.exsetOf ? 1 : b.exset ? 2 : 0;
@@ -1159,7 +1168,7 @@
       const exLab = !meta.exset ? null : meta.exScope === "prof" ? "기출 · " + pn + " 교수님" : meta.exScope === "all" && list.some(function (x) { return x.exsetOf === meta.id; }) ? "기출 · 다른 교수 포함" :
         meta.exScope === "allmine" ? "기출 · " + pn + " 교수님" : "기출";   // "… 기출": 주차별 기출 세트(2026-11-10)   // "… (CBT 반영)"·"… (CBT 반영 2회)" 세트(2026-10-27, 회차 2026-11-03)
       return '<div class="round">' +
-        '<div class="round-info"><b>' + esc(exam ? meta.ver || meta.title : exLab || (m ? m[1] : "연습 문제")) + "</b>" +
+        '<div class="round-info"><b>' + esc(exam ? meta.ver || meta.title : mixed ? meta.title : exLab || (m ? m[1] : "연습 문제")) + "</b>" +
           '<span class="meta"><span>' + meta.questions.length + "문항</span>" +
           (fa.length ? "<span>응시 <b>" + fa.length + "</b>회</span><span>최근 <b>" + pct(fa[fa.length - 1]) + "%</b></span><span>최고 <b>" + best + "%</b></span>" : "<span>응시 기록 없음</span>") +
           "</span>" + (fa.length ? sparkSVG(fa.map(pct)) : "") + "</div>" +
