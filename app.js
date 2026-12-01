@@ -1402,12 +1402,14 @@
     const seen = [], add = function (x) { if (x && seen.indexOf(x) < 0) seen.push(x); };
     qs.forEach(function (q) {
       String(q.src || (String(q.q || "").match(SRC_TAG) || [])[1] || "").split(/\s*[=≈]\s*/).forEach(function (seg) {
-        const m = seg.match(/^(20\d\d (?:중간|기말)|20\d\d 인터넷문제|기출문제집|★ (?:중간|기말) 정리)/);
+        const m = seg.match(/^(20\d\d(?:-[12])? (?:중간|기말)|20\d\d 인터넷문제|기출문제집|★ (?:중간|기말) 정리)/);
         if (m) add(m[1].replace(/^★ /, ""));
       });
     });
     return seen.sort(function (a, b) {
-      const ya = +(a.match(/20\d\d/) || [0])[0], yb = +(b.match(/20\d\d/) || [0])[0];
+      // 연도(학기까지, 2025-2 > 2025-1) 내림차순
+      const key = function (s) { const m = s.match(/(20\d\d)(?:-([12]))?/); return m ? +m[1] * 10 + (+m[2] || 0) : 0; };
+      const ya = key(a), yb = key(b);
       return yb - ya || (a < b ? -1 : 1);
     });
   }
