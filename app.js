@@ -1245,7 +1245,10 @@
     const d = (window.QUIZ_DOCS || []).filter(function (x) { return x.id === id; })[0];
     if (!d) return;
     const subj = SUBJ[d.subjectId] ? SUBJ[d.subjectId].name + " " : "";
-    const name = koWeek(subj + d.week + " " + d.title.replace(/\s*:\s*/g, " - ").replace(/[\\/*?"<>|]/g, "·") + " (" + docKind(d).suffix + (d.label ? " · " + d.label.replace(/[\\/*?"<>|:]/g, "·") : "") + ").pdf");
+    // 받는 파일 이름은 원본 파일 이름 그대로(2026-12-02 사용자 지시: 강의록 파일 이름 형식 통일 — <과목>_<N>주차_<제목>_<교수>.pdf).
+    // 게시본은 publish.mjs가 d.file을, 로컬판은 src의 마지막 조각을 쓴다. 둘 다 없을 때만 예전처럼 제목으로 만든다.
+    const fname = d.file || (d.src ? String(d.src).split("/").pop() : "");
+    const name = fname || koWeek(subj + d.week + " " + d.title.replace(/\s*:\s*/g, " - ").replace(/[\\/*?"<>|]/g, "·") + " (" + docKind(d).suffix + (d.label ? " · " + d.label.replace(/[\\/*?"<>|:]/g, "·") : "") + ").pdf");
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = "받는 중…";
     const p = window.QUIZ_DOC ? window.QUIZ_DOC(d.id) : Promise.resolve(encodeURI(d.src));
