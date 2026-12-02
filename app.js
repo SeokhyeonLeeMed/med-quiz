@@ -435,9 +435,11 @@
   function lectureQuizzes(sid) { return quizzesOfSubject(sid).filter(function (q) { return !isExam(q); }); }
   function examQuizzes(sid) { return quizzesOfSubject(sid).filter(isExam); }
   function hasData(sid) { return quizzesOfSubject(sid).length > 0; }
+  // 학년: 마지막으로 보던 학년(settings.grade)을 다시 열 때도 띄운다(2026-12-02 사용자 지시). 저장된 학년이 없는 브라우저(처음 연 때)만 의예2
+  const DEFAULT_GRADE = "의예2";
   function ensureSelection() {
     const gradesWithData = GRADES.filter(function (g) { return subjectsOfGrade(g).some(function (s) { return hasData(s.id); }); });
-    if (!settings.grade || gradesWithData.indexOf(settings.grade) < 0) settings.grade = gradesWithData[0] || GRADES[0];
+    if (!settings.grade || gradesWithData.indexOf(settings.grade) < 0) settings.grade = gradesWithData.indexOf(DEFAULT_GRADE) >= 0 ? DEFAULT_GRADE : (gradesWithData[0] || GRADES[0]);
     const subs = subjectsOfGrade(settings.grade).filter(function (s) { return hasData(s.id); });
     if (!settings.subject || !subs.some(function (s) { return s.id === settings.subject; })) settings.subject = subs.length ? subs[0].id : null;
     saveSettings();
