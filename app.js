@@ -1235,7 +1235,10 @@
     lecsupp: { name: "기출 보완판", suffix: "기출 보완판", order: 1,
       meta: function (d) { return "<span>기출 " + d.n + "문항</span><span>강의록 " + d.pages + "쪽</span>"; } },
     guide: { name: "슬라이드 해설", suffix: "슬라이드 해설", order: 2,
-      meta: function (d) { return "<span>슬라이드 " + d.slides + "장</span><span>해설 " + d.pages + "쪽</span>"; } }
+      meta: function (d) { return "<span>슬라이드 " + d.slides + "장</span><span>해설 " + d.pages + "쪽</span>"; } },
+    // 2026-12-09: 강의 녹음 받아쓰기를 강의록 슬라이드별로 정리한 PDF(생화학 15주 차부터)
+    transcript: { name: "녹음본 정리", suffix: "녹음본 정리", order: 3,
+      meta: function (d) { return "<span>" + d.pages + "쪽</span>"; } }
   };
   function docKind(d) { return DOCKIND[d.kind] || DOCKIND.lecsupp; }
   function docsOf(sid, kind) {
