@@ -466,21 +466,14 @@
   let reading = {};
   function rdOf(id) { return reading[id] || { seen: [], passes: 0, full: false, last: 1, upd: 0 }; }
   function rdPut(id, r) { r.upd = Date.now(); reading[id] = r; save(KEY.reading, reading); Sync.progressDirty(); }
-  // 한 쪽을 읽음으로: 이번 회독을 다 읽으면 회독 +1(full). 다 읽은 뒤 다시 읽기 시작하면 새 회독으로 표시를 비운다. 돌려주는 값: 회독을 막 마쳤는가
-  function rdMark(d, page) {
-    const r = Object.assign({}, rdOf(d.id));
-    r.seen = (r.seen || []).slice();
-    if (r.full) { r.seen = []; r.full = false; }
-    if (r.seen.indexOf(page) >= 0) return false;
-    r.seen.push(page); r.seen.sort(function (a, b) { return a - b; });
-    let done = false;
-    if (r.seen.length >= d.pages) { r.passes = (r.passes || 0) + 1; r.full = true; done = true; }
-    rdPut(d.id, r);
-    return done;
-  }
-  function rdText(d) {
-    const r = rdOf(d.id), n = r.full ? d.pages : (r.seen || []).length;
-    return "읽음 " + n + "/" + d.pages + "쪽 · " + (r.passes || 0) + "회독";
+  // 2026-12-10 사용자 지시: "강의록 회독을 사이트 안에서 슬라이드를 읽어야 하도록 하지 말 것 — 읽은 표시 바를 없애고 회독 수를 홈 화면에서 +, −로".
+  // 쪽마다 읽음을 세던 자동 표시(seen·full)는 없앴다. 회독 수(passes)는 과목 화면 주 차 카드의 강의록 줄에서 −·+로만 고친다.
+  // 옛 기록의 seen·full은 남아 있어도 쓰지 않는다(지우지 않아 동기화 충돌을 만들지 않는다).
+  function rdPass(id, dv) {
+    const r = Object.assign({}, rdOf(id));
+    r.passes = Math.max(0, (r.passes || 0) + dv);
+    rdPut(id, r);
+    return r.passes;
   }
 
   // 조합형 보기 글자(2026-11-05: 기출을 뺀 모든 조합형에 같은 규칙 — ㄱㄴㄷㄹ·가나다라·I II III IV·ABCD·abcd)
@@ -1186,17 +1179,18 @@
       '<div class="wk">' + esc(w.week + (w.prof ? " · " + w.prof : "")) + "</div>" +
       '<div class="ttl">' + esc(base) + "</div>" + docRowsHTML(docs) + rows + "</div>";
   }
-  // 주 차 카드의 강의록 줄: 강의록(원본) → 기출 보완판 → 슬라이드 해설. 강의록은 'PDF 받기'와 '슬라이드 보기'(사이트 안에서 넘겨 보며 읽은 쪽·회독 수를 센다)
+  // 주 차 카드의 강의록 줄: 강의록(원본) → 기출 보완판 → 슬라이드 해설. 강의록은 회독 수 −·+, 'PDF 받기', '슬라이드 보기'(2026-12-10: 회독은 손으로만 센다)
   function docRowsHTML(docs) {
     return docs.slice().sort(function (a, b) { return docKind(a).order - docKind(b).order; }).map(function (d) {
       const k = docKind(d), sl = d.kind === "lecture" && d.pages;
-      const r = sl ? rdOf(d.id) : null, started = r && ((r.seen || []).length || r.passes);
-      const pc = r ? (r.full ? 100 : Math.round((r.seen || []).length / d.pages * 100)) : 0;
+      const r = sl ? rdOf(d.id) : null, started = r && (r.last || 1) > 1;
       return '<div class="round doc-row">' +
         '<div class="round-info"><b>' + esc(k.name) + "</b>" + (d.label ? '<span class="lab">' + esc(d.label) + "</span>" : "") +
-          '<span class="meta">' + k.meta(d) + (sl ? "<span>" + esc(rdText(d)) + "</span>" : "") + "</span>" +
-          (sl ? '<span class="rd-bar" title="' + esc(rdText(d)) + '"><i style="width:' + pc + '%"></i></span>' : "") + "</div>" +
-        '<div class="round-btns"><button class="btn small" data-act="doc" data-id="' + esc(d.id) + '">PDF 받기</button>' +
+          '<span class="meta">' + k.meta(d) + "</span></div>" +
+        '<div class="round-btns">' +
+          (d.kind === "lecture" ? '<span class="rd-pass">회독 <button class="btn small" data-act="rdpass" data-id="' + esc(d.id) + '" data-v="-1" title="회독 수 줄이기">−</button>' +
+            '<b data-rd="' + esc(d.id) + '">' + (rdOf(d.id).passes || 0) + '</b><button class="btn small" data-act="rdpass" data-id="' + esc(d.id) + '" data-v="1" title="회독 수 늘리기">+</button></span>' : "") +
+          '<button class="btn small" data-act="doc" data-id="' + esc(d.id) + '">PDF 받기</button>' +
           (sl ? '<button class="btn small primary" data-act="slides" data-id="' + esc(d.id) + '">' + (started ? "이어 읽기" : "슬라이드 보기") + "</button>" : "") +
         "</div></div>";
     }).join("");
@@ -2291,9 +2285,9 @@
 
   // ---------- 슬라이드 보기(2026-12-01 사용자 지시: 슬라이드 읽은 수 체크 + 회독 수 직접 수정) ----------
   // 강의록(lecnotes.js의 kind "lecture", img·pages는 _tools/slides_build.py가 적는다)을 사이트 안에서 한 쪽씩 넘겨 본다.
-  // 그림이 뜬 뒤 1초 넘게 본 쪽을 읽음으로 표시하고(rdMark), 모든 쪽을 읽으면 회독 수가 1 오른다. 회독 수는 −·+로 직접 고친다.
-  // 아래 쪽 번호 칸은 읽은 쪽이 진하게 보이고 누르면 그 쪽으로 간다. 마지막으로 본 쪽을 기억해 '이어 읽기'로 이어 본다
-  let slideId = null, slidePage = 1, slideTimer = null;
+  // 2026-12-10부터 읽은 쪽을 자동으로 세지 않는다(회독 수는 과목 화면에서 −·+). 아래 쪽 번호 칸은 누르면 그 쪽으로 간다.
+  // 마지막으로 본 쪽을 기억해 '이어 읽기'로 이어 본다
+  let slideId = null, slidePage = 1;
   function docById(id) { return (window.QUIZ_DOCS || []).filter(function (d) { return d.id === id; })[0] || null; }
   function slideSrc(d, p) { return "img/" + d.subjectId + "/" + d.img + "/p" + String(p).padStart(2, "0") + ".jpg"; }
   function renderSlides(id, page) {
@@ -2305,37 +2299,26 @@
     page = Math.max(1, Math.min(d.pages, page));
     slideId = id; slidePage = page;
     const sname = SUBJ[d.subjectId] ? SUBJ[d.subjectId].name : "";
-    const isSeen = function (p) { return r.full || (r.seen || []).indexOf(p) >= 0; };
     setHTML('<p class="ov-kicker">' + esc(sname) + " · " + esc(d.week) + (d.prof ? " · " + esc(d.prof) : "") + " · 강의록</p>" +
       "<h1>" + esc(d.title) + (d.label ? ' <span class="hint">' + esc(d.label) + "</span>" : "") + "</h1>" +
       '<div class="sl-bar">' +
         '<button class="btn small" data-act="slprev"' + (page <= 1 ? " disabled" : "") + ">이전</button>" +
         '<span class="sl-pg"><b>' + page + "</b> / " + d.pages + "</span>" +
         '<button class="btn small" data-act="slnext"' + (page >= d.pages ? " disabled" : "") + ">다음</button>" +
-        '<span class="sl-rd" id="slRd">' + esc(rdText(d)) + "</span>" +
-        '<span class="sl-pass">회독 <button class="btn small" data-act="slpass" data-v="-1" title="회독 수 줄이기">−</button>' +
-          '<b id="slPass">' + (r.passes || 0) + '</b><button class="btn small" data-act="slpass" data-v="1" title="회독 수 늘리기">+</button></span>' +
         '<span class="sl-sp"></span>' +
-        '<button class="btn small" data-act="slclear">이번 회독 표시 지우기</button>' +
         '<button class="btn small" data-act="doc" data-id="' + esc(d.id) + '">PDF 받기</button>' +
         '<button class="btn small" data-act="home">과목으로</button>' +
       "</div>" +
       '<div class="sl-view"><img data-img="' + esc(slideSrc(d, page)) + '" alt="' + page + '쪽">' +
         '<button type="button" class="sl-hit prev" data-act="slprev" aria-label="이전 쪽"></button>' +
         '<button type="button" class="sl-hit next" data-act="slnext" aria-label="다음 쪽"></button></div>' +
-      '<p class="hint sl-help" id="slHelp">←·→ 키나 그림의 왼쪽·오른쪽을 눌러 넘깁니다. 1초 넘게 본 쪽은 읽음으로 표시되고, 모든 쪽을 읽으면 회독 수가 1 오릅니다. 회독 수는 −·+로 직접 고칠 수 있습니다.</p>' +
+      '<p class="hint sl-help" id="slHelp">←·→ 키나 그림의 왼쪽·오른쪽을 눌러 넘깁니다. 회독 수는 과목 화면의 강의록 줄에서 −·+로 고칩니다.</p>' +
       '<div class="sl-strip" id="slStrip">' + range(d.pages).map(function (i) {
         const p = i + 1;
-        return '<button type="button" class="' + (isSeen(p) ? "seen" : "") + (p === page ? " cur" : "") + '" data-act="slgo" data-p="' + p + '">' + p + "</button>";
+        return '<button type="button" class="' + (p === page ? "cur" : "") + '" data-act="slgo" data-p="' + p + '">' + p + "</button>";
       }).join("") + "</div>");
     // 마지막으로 본 쪽(이 기기에서 이어 읽기용 — 고친 시각은 바꾸지 않아 동기화를 일으키지 않는다)
     if (r.last !== page) { reading[id] = Object.assign({}, r, { last: page }); save(KEY.reading, reading); }
-    clearTimeout(slideTimer);
-    const im = app.querySelector(".sl-view img");
-    if (im && !window.QUIZ_LOCKED) {
-      const arm = function () { clearTimeout(slideTimer); slideTimer = setTimeout(function () { markSlide(d, page); }, 1000); };
-      if (im.complete && im.naturalWidth) arm(); else im.addEventListener("load", arm);
-    }
     if (page < d.pages) imgURL(slideSrc(d, page + 1)).then(function (u) { new Image().src = u; }, function () {});   // 다음 쪽 미리 받기
     const cur = app.querySelector(".sl-strip .cur");
     if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
@@ -2344,19 +2327,6 @@
     const d = docById(slideId); if (!d) return;
     const p = slidePage + dd;
     if (p >= 1 && p <= d.pages) renderSlides(d.id, p);
-  }
-  function slideUI(d) {
-    const r = rdOf(d.id);
-    const strip = document.getElementById("slStrip");
-    if (strip) Array.prototype.forEach.call(strip.querySelectorAll("button"), function (b) { b.classList.toggle("seen", !!r.full || (r.seen || []).indexOf(+b.dataset.p) >= 0); });
-    const t = document.getElementById("slRd"); if (t) t.textContent = rdText(d);
-    const p = document.getElementById("slPass"); if (p) p.textContent = r.passes || 0;
-  }
-  function markSlide(d, page) {
-    if (slideId !== d.id || slidePage !== page || !app.querySelector(".sl-view")) return;
-    const done = rdMark(d, page);
-    slideUI(d);
-    if (done) { const h = document.getElementById("slHelp"); if (h) h.innerHTML = "<b>" + rdOf(d.id).passes + "회독을 마쳤습니다.</b> 다시 읽기 시작하면 새 회독으로 쪽 표시를 비웁니다."; }
   }
 
   // ---------- 듣기 평가: 듣기 목록 화면(2026-12-01) ----------
@@ -2673,16 +2643,10 @@
     if (act === "slides") { renderSlides(id); window.scrollTo({ top: 0 }); return; }
     if (act === "slprev" || act === "slnext") return slideStep(act === "slprev" ? -1 : 1);
     if (act === "slgo") return renderSlides(slideId, +b.dataset.p);
-    if (act === "slpass") {
-      const d = docById(slideId); if (!d) return;
-      const r = Object.assign({}, rdOf(d.id));
-      r.passes = Math.max(0, (r.passes || 0) + (+b.dataset.v));
-      rdPut(d.id, r); slideUI(d); return;
-    }
-    if (act === "slclear") {
-      const d = docById(slideId); if (!d) return;
-      if (!confirm("이번 회독에서 읽은 쪽 표시를 지울까요? 회독 수는 그대로입니다.")) return;
-      rdPut(d.id, Object.assign({}, rdOf(d.id), { seen: [], full: false })); slideUI(d); return;
+    if (act === "rdpass") {
+      const n = rdPass(id, +b.dataset.v);
+      Array.prototype.forEach.call(app.querySelectorAll('[data-rd="' + id + '"]'), function (el) { el.textContent = n; });
+      return;
     }
     // 듣기 평가(2026-12-01): 듣기 목록 화면과 퀴즈의 플레이어 단추
     if (act === "lstudy") { renderListen(id); window.scrollTo({ top: 0 }); return; }
