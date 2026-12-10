@@ -1109,7 +1109,8 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
     const F = await fontsP;
     const pdf = await L.PDFDocument.create();
     pdf.registerFontkit(libs.fk);
-    const fR = await pdf.embedFont(F.r, { subset: true }), fB = await pdf.embedFont(F.b, { subset: true });
+    // 2026-12-10: subset: true면 fontkit이 굵은 글꼴의 글자 대부분을 빠뜨려(제목이 "학" 한 글자, 문항 번호 없음) 통째로 넣는다
+    const fR = await pdf.embedFont(F.r, { subset: false }), fB = await pdf.embedFont(F.b, { subset: false });
     const has = (f, cp) => { try { return f.embedder.font.hasGlyphForCodePoint(cp); } catch (e) { return false; } };
     // 기본 글꼴에 없는 글자(그리스 문자·첨자·원 숫자 등)가 있으면 기호용 DejaVu Sans를 더 받는다. 그래도 없는 글자는 그림으로
     let sR = null, sB = null;
@@ -1119,7 +1120,7 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
       try {
         const get = async (w) => { const r = await fetch(SYM + w + ".ttf"); if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); };
         const sb = await Promise.all([get("DejaVuSans"), get("DejaVuSans-Bold")]);
-        sR = await pdf.embedFont(sb[0], { subset: true }); sB = await pdf.embedFont(sb[1], { subset: true });
+        sR = await pdf.embedFont(sb[0], { subset: false }); sB = await pdf.embedFont(sb[1], { subset: false });
       } catch (e) { /* 못 받으면 없는 글자는 그림으로 */ }
     }
     const charImg = {};
@@ -1161,6 +1162,15 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
         if (r.width <= 0 && r.height <= 0) continue;
         if (el.tagName === "IMG") {
           try { const im = await embedImg(el.currentSrc || el.src); page.drawImage(im, { x: X(r.left), y: Y(r.bottom), width: r.width * k, height: r.height * k }); } catch (e) { /* 그림 하나 실패는 건너뛴다 */ }
+          // 그림 테두리는 outline(.qp-img) — 그림 바깥에 그린다(2026-12-10)
+          const ow = parseFloat(cs.outlineWidth) * 0.75, oc = cssColor(L, cs.outlineColor);
+          if (ow > 0 && cs.outlineStyle !== "none" && oc) {
+            const x0 = X(r.left) - ow, y0 = Y(r.bottom) - ow, ww = r.width * k + 2 * ow, hh = r.height * k + 2 * ow;
+            page.drawRectangle({ x: x0, y: y0, width: ww, height: ow, color: oc });
+            page.drawRectangle({ x: x0, y: y0 + hh - ow, width: ww, height: ow, color: oc });
+            page.drawRectangle({ x: x0, y: y0, width: ow, height: hh, color: oc });
+            page.drawRectangle({ x: x0 + ww - ow, y: y0, width: ow, height: hh, color: oc });
+          }
           continue;
         }
         const bg = cssColor(L, cs.backgroundColor);
@@ -1175,6 +1185,23 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
         side(cs.borderBottomWidth, cs.borderBottomStyle, cs.borderBottomColor, X(r.left), Y(r.bottom), r.width * k, null);
         side(cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor, X(r.left), Y(r.bottom), null, r.height * k);
         side(cs.borderRightWidth, cs.borderRightStyle, cs.borderRightColor, X(r.right) - parseFloat(cs.borderRightWidth) * 0.75, Y(r.bottom), null, r.height * k);
+        // 안쪽 그림자(box-shadow: inset)로 그린 선 — 제목 아래 파란 줄(.qp-title), 테두리 상자(bdr). 흐림 없는 것만 띠로 옮긴다(2026-12-10)
+        if (cs.boxShadow && cs.boxShadow !== "none") {
+          cs.boxShadow.split(/,(?![^(]*\))/).forEach(function (sh) {
+            if (!/inset/.test(sh)) return;
+            const cm = sh.match(/rgba?\([^)]*\)/), color = cm && cssColor(L, cm[0]);
+            const n = sh.replace(/rgba?\([^)]*\)/, "").replace("inset", "").trim().split(/\s+/).map(parseFloat);
+            if (!color || n.length < 2) return;
+            const ox = n[0] || 0, oy = n[1] || 0, blur = n[2] || 0, sp = n[3] || 0;
+            if (blur > 0.5) return;
+            const t = Math.max(0, oy + sp) * k, bt = Math.max(0, sp - oy) * k, lf = Math.max(0, ox + sp) * k, rt = Math.max(0, sp - ox) * k;
+            const x0 = X(r.left), y0 = Y(r.bottom), ww = r.width * k, hh = r.height * k;
+            if (t > 0) page.drawRectangle({ x: x0, y: y0 + hh - t, width: ww, height: t, color: color });
+            if (bt > 0) page.drawRectangle({ x: x0, y: y0, width: ww, height: bt, color: color });
+            if (lf > 0) page.drawRectangle({ x: x0, y: y0, width: lf, height: hh, color: color });
+            if (rt > 0) page.drawRectangle({ x: x0 + ww - rt, y: y0, width: rt, height: hh, color: color });
+          });
+        }
       }
       // 2) 글자: 화면에 놓인 자리 그대로. 같은 줄에서 글꼴의 글자 폭대로 이어지면 한 덩어리로 쓴다
       const tw = document.createTreeWalker(pgEl, NodeFilter.SHOW_TEXT);
@@ -1192,8 +1219,11 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
         const main = bold ? fB : fR, sym = bold ? sB : sR;
         const color = cssColor(L, cs.color) || L.rgb(0, 0, 0), ital = cs.fontStyle === "italic";
         let run = "", rx = 0, ry = 0, nx = 0, rf = null;
+        // 같은 줄의 기준선은 그 줄 첫 글자에서 한 번만 잡는다(2026-12-10): 대체 글꼴로 그려지는 글자(₁₀·₂ 등)는 글자 칸이 더 높아
+        // 글자마다 계산하면 그 뒤 글이 줄 위로 튀어 올랐다
+        let prevRc = null, lineBase = 0;
         const flush = function () {
-          if (run.trim()) page.drawText(run, { x: rx, y: ry, size: size, font: rf, color: color, xSkew: ital ? L.degrees(12) : undefined });
+          if (run.trim()) page.drawText(run, { x: rx, y: ry, size: size, font: rf, color: color, ySkew: ital ? L.degrees(12) : undefined });
           run = "";
         };
         for (let i = 0; i < t.length;) {
@@ -1203,7 +1233,10 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
           const rs = range.getClientRects();
           const rc = Array.from(rs).find((q) => q.width > 0) || rs[0];
           if (!rc) { flush(); continue; }
-          const x = X(rc.left), base = Y(rc.top + rc.height * MG_ASC / (MG_ASC + MG_DESC));
+          const sameLine = prevRc && rc.top < prevRc.bottom - 1 && rc.bottom > prevRc.top + 1 && Math.abs(rc.left - prevRc.right) < rc.height * 2;
+          if (!sameLine) lineBase = Y(rc.top + rc.height * MG_ASC / (MG_ASC + MG_DESC));
+          prevRc = rc;
+          const x = X(rc.left), base = lineBase;
           const font = !ch.trim() || has(main, cp) ? main : sym && has(sym, cp) ? sym : null;
           if (!font) {                                   // 어느 글꼴에도 없는 글자: 화면 모양을 그 자리에 그림으로
             flush(); gap = null;
