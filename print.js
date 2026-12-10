@@ -1110,7 +1110,8 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
     const pdf = await L.PDFDocument.create();
     pdf.registerFontkit(libs.fk);
     // 2026-12-10: subset: true면 fontkit이 굵은 글꼴의 글자 대부분을 빠뜨려(제목이 "학" 한 글자, 문항 번호 없음) 통째로 넣는다
-    const fR = await pdf.embedFont(F.r, { subset: false }), fB = await pdf.embedFont(F.b, { subset: false });
+    const SUB = F.name === "맑은 고딕";
+    const fR = await pdf.embedFont(F.r, { subset: SUB }), fB = await pdf.embedFont(F.b, { subset: SUB });
     const has = (f, cp) => { try { return f.embedder.font.hasGlyphForCodePoint(cp); } catch (e) { return false; } };
     // 기본 글꼴에 없는 글자(그리스 문자·첨자·원 숫자 등)가 있으면 기호용 DejaVu Sans를 더 받는다. 그래도 없는 글자는 그림으로
     let sR = null, sB = null;
@@ -1222,9 +1223,25 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
         // 같은 줄의 기준선은 그 줄 첫 글자에서 한 번만 잡는다(2026-12-10): 대체 글꼴로 그려지는 글자(₁₀·₂ 등)는 글자 칸이 더 높아
         // 글자마다 계산하면 그 뒤 글이 줄 위로 튀어 올랐다
         let prevRc = null, lineBase = 0;
+        // 2026-12-11 사용자 지적 "PDF 간격이 이상하다": 화면 글꼴(맑은 고딕)과 PDF 글꼴(나눔고딕 등)의 글자 폭이 달라
+        // 글자 폭이 우연히 맞는 곳만 이어 쓰고 나머지는 글자마다 따로 놓여 낱말 안 간격이 들쭉날쭉했다.
+        // → 화면에서 이어진 글자(같은 줄·같은 글꼴·빈틈 없음)는 한 덩어리로 쓰고, 덩어리의 화면 폭에 맞게 글자를 가로로 늘이거나 줄인다(Tz)
+        let sx = 0, sr = 0, lead = false;
         const flush = function () {
-          if (run.trim()) page.drawText(run, { x: rx, y: ry, size: size, font: rf, color: color, ySkew: ital ? L.degrees(12) : undefined });
-          run = "";
+          const vis = lead ? run.slice(1) : run;
+          if (vis.trim()) {
+            let fw = 0; try { fw = rf.widthOfTextAtSize(vis, size); } catch (e) { fw = 0; }
+            let sq = fw > 0 ? (sr - sx) / fw * 100 : 100;
+            if (!(sq > 60 && sq < 160)) sq = 100;
+            const x0 = lead ? sx - rf.widthOfTextAtSize(" ", size) * sq / 100 : sx;
+            const opt = { x: x0, y: ry, size: size, font: rf, color: color, ySkew: ital ? L.degrees(12) : undefined };
+            if (Math.abs(sq - 100) > 0.3) {
+              page.pushOperators(L.pushGraphicsState(), L.setCharacterSqueeze(sq));
+              page.drawText(run, opt);
+              page.pushOperators(L.popGraphicsState());
+            } else page.drawText(run, opt);
+          }
+          run = ""; lead = false;
         };
         for (let i = 0; i < t.length;) {
           const cp = t.codePointAt(i), n = cp > 0xFFFF ? 2 : 1, ch = t.slice(i, i + n);
@@ -1243,14 +1260,12 @@ const NANUM = "https://cdn.jsdelivr.net/gh/google/fonts@e7db6ca603fd4862010383ff
             try { const im = await glyphImage(ch, cs, rc.width * k / 0.75, rc.height * k / 0.75); page.drawImage(im, { x: x, y: Y(rc.bottom), width: rc.width * k, height: rc.height * k }); } catch (e) { /* 건너뛴다 */ }
             continue;
           }
-          if (run && font === rf && Math.abs(base - ry) < 0.3 && Math.abs(x - nx) < 0.4) run += ch;
+          if (run && font === rf && Math.abs(base - ry) < 0.3 && Math.abs(x - sr) < 0.6) { run += ch; sr = X(rc.right); }
           else {
-            flush(); run = ch; rx = x; ry = base; nx = x; rf = font;
-            if (gap && Math.abs(gap.base - base) < 0.5 && gap.x < x) { run = " " + ch; rx = x - font.widthOfTextAtSize(" ", size); }
+            flush(); run = ch; ry = base; rf = font; sx = x; sr = X(rc.right);
+            if (gap && Math.abs(gap.base - base) < 0.5 && gap.x < x) { run = " " + ch; lead = true; }
           }
           gap = null;
-          let w; try { w = font.widthOfTextAtSize(ch, size); } catch (e) { w = rc.width * k; }
-          nx = x + w;
         }
         flush();
       }
