@@ -1345,8 +1345,11 @@
           if (!byWeek[w]) { byWeek[w] = []; byWeek[w].week = w; byWeek[w].docs = []; groups.push(byWeek[w]); }
           return byWeek[w];
         };
-        lq.forEach(function (qz) { grp(qz.week).push(qz); });
-        dl.forEach(function (d) { grp(d.week).docs.push(d); });
+        // 한 주 차에 서로 다른 강의가 둘이면(2026-12-11 생화학 15주 차 — 김명곤 Glycoproteins와 이남규 Enzymes) 퀴즈·강의록에
+        // part("B" 등)를 적어 카드를 따로 만든다. part가 없는 것끼리는 예전처럼 주 차 하나에 한 카드(여러 PDF도 한 카드)
+        const gkey = function (x) { return x.week + (x.part ? "#" + x.part : ""); };
+        lq.forEach(function (qz) { grp(gkey(qz)).push(qz); });
+        dl.forEach(function (d) { grp(gkey(d)).docs.push(d); });
         groups.sort(function (a, b) { return weekNum(a) - weekNum(b); });
         const mid = (subj.mixRanges || []).filter(function (r) { return r.key === "mid"; })[0];
         const isMid = function (g) { return !!mid && weekNum(g) >= mid.from && weekNum(g) <= mid.to; };
