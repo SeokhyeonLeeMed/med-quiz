@@ -384,17 +384,39 @@
     const st = {};
     (h || history()).forEach(function (a) {
       (a.items || []).forEach(function (it) {
-        const x = st[it.key] || (st[it.key] = { seen: 0, wrong: 0, lastOk: true, lastWrong: 0 });
-        x.seen++; x.lastOk = !!it.correct;
-        if (!it.correct) { x.wrong++; x.lastWrong = a.ts; }
+        const x = st[it.key] || (st[it.key] = { seen: 0, wrong: 0, wts: [], lastWrong: 0 });
+        x.seen++;
+        if (!it.correct) { x.wrong++; x.wts.push(a.ts); x.lastWrong = a.ts; }
       });
     });
     return st;
   }
-  function inWrong(key, x) { return !!x && x.wrong > 0 && x.lastWrong > ((marks.wex[key] && marks.wex[key].at) || 0); }
-  function reviewPool(st) {
+  function wexAt(key) { return (marks.wex[key] && marks.wex[key].at) || 0; }
+  function inWrong(key, x) { return !!x && x.wrong > 0 && x.lastWrong > wexAt(key); }
+  let rvPer = null;
+  function ymd(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function ymdDate(s) { const m = String(s).split("-"); return new Date(+m[0], +m[1] - 1, +m[2]); }
+  function period() {
+    if (!rvPer) { const t = new Date(); rvPer = { from: ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 6)), to: ymd(t) }; }
+    const e = ymdDate(rvPer.to);
+    return { from: rvPer.from, to: rvPer.to, a: ymdDate(rvPer.from).getTime(), b: new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1).getTime() };
+  }
+  function setPeriod(which, v) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    period();
+    rvPer[which] = v;
+    if (rvPer.from > rvPer.to) rvPer[which === "from" ? "to" : "from"] = v;
+  }
+  function wrongAt(key, x, P) {
+    let t = 0;
+    if (x && x.wrong) { const ex = wexAt(key); x.wts.forEach(function (w) { if (w >= P.a && w < P.b && w > ex && w > t) t = w; }); }
+    return t;
+  }
+  function cntMatch(x, c) { return !!x && (c === "one" ? x.wrong === 1 : c === "many" ? x.wrong >= 2 : true); }
+  function reviewPool(st, P) {
+    P = P || period();
     const out = {};
-    Object.keys(st).forEach(function (k) { if (inWrong(k, st[k]) && qByKey(k)) out[k] = 1; });
+    Object.keys(st).forEach(function (k) { if (wrongAt(k, st[k], P) && qByKey(k)) out[k] = 1; });
     Object.keys(marks.star).forEach(function (k) { if (isStar(k) && qByKey(k)) out[k] = 1; });
     return Object.keys(out);
   }
@@ -1065,13 +1087,14 @@
     return '<div class="f"><span>' + esc(docKind(d).name + (d.label ? " " + d.label : "")) + '</span><span class="n">' + (d.pages ? d.pages + "쪽" : "") + "</span>" +
       '<span class="n">' + sizeTxt(d.kb) + '</span><button type="button" class="btn sm" data-act="doc" data-id="' + esc(d.id) + '">받기</button></div>';
   }
-  function rdLine(d) {
-    const r = rdOf(d.id);
-    return '<div class="f rdr"><span>회독</span><span class="rd">' +
-      '<button type="button" class="btn sq" data-act="rdpass" data-id="' + esc(d.id) + '" data-v="-1" aria-label="회독 줄이기">−</button>' +
-      '<b data-rd="' + esc(d.id) + '">' + (r.passes || 0) + "</b>" +
-      '<button type="button" class="btn sq" data-act="rdpass" data-id="' + esc(d.id) + '" data-v="1" aria-label="회독 늘리기">+</button></span>' +
-      '<span class="n" data-rdd="' + esc(d.id) + '">' + (r.passes && r.upd ? fmtDay(r.upd) : "") + "</span></div>";
+  function rdCell(d) {
+    if (!d) return '<td class="rdc"></td>';
+    const r = rdOf(d.id), id = esc(d.id);
+    return '<td class="rdc"><span class="ml">회독</span><span class="rd">' +
+      '<button type="button" class="btn sq" data-act="rdpass" data-id="' + id + '" data-v="-1" aria-label="회독 줄이기">−</button>' +
+      '<b data-rd="' + id + '">' + (r.passes || 0) + "</b>" +
+      '<button type="button" class="btn sq" data-act="rdpass" data-id="' + id + '" data-v="1" aria-label="회독 늘리기">+</button></span>' +
+      '<span class="n" data-rdd="' + id + '">' + (r.passes && r.upd ? fmtDay(r.upd) : "") + "</span></td>";
   }
   function weekRow(V, g) {
     const docs = g.docs.slice().sort(function (a, b) { return docKind(a).order - docKind(b).order; });
@@ -1090,15 +1113,15 @@
     const et = exs.map(function (q) {
       return tile(V, q.id, mixed ? topicOf(q.title) : exsetLabel(q), mixed ? topicOf(q.title) : exsetMLabel(q), q.questions.length, q.week + " " + q.title);
     }).join("");
-    const rid = lec ? lec.id : "", passes = lec ? (rdOf(rid).passes || 0) : 0, open = !!openLec[g.key];
+    const open = !!openLec[g.key];
     const lecCell = docs.length
       ? '<button type="button" class="lec' + (open ? " open" : "") + '" data-act="lec" data-g="' + esc(g.key) + '" aria-expanded="' + open + '">' +
           '<span class="tt">' + esc(title) + '<span class="dlc">자료 ' + docs.length + "</span></span>" +
-          '<span class="pf"><span>' + esc(prof) + "</span>" + (lec ? '<span class="mrd">회독 <b data-rd="' + esc(rid) + '">' + passes + "</b></span>" : "") + "</span></button>" +
-        '<div class="panel"' + (open ? "" : " hidden") + ">" + docs.map(docLine).join("") + (lec ? rdLine(lec) : "") + "</div>"
+          '<span class="pf"><span>' + esc(prof) + "</span></span></button>" +
+        '<div class="panel"' + (open ? "" : " hidden") + ">" + docs.map(docLine).join("") + "</div>"
       : '<div class="lec"><span class="tt">' + esc(title) + '</span><span class="pf"><span>' + esc(prof) + "</span></span></div>";
     return '<tr><td class="w">' + (weekNum(g) || "") + '</td><td class="lc">' + lecCell + "</td>" +
-      '<td class="rdc"' + (lec ? ' data-rd="' + esc(rid) + '"' : "") + ">" + (lec ? passes : "") + "</td>" +
+      rdCell(lec) +
       '<td class="tc"><div class="tiles">' + pt + '</div></td><td class="tc"><div class="tiles">' + et + "</div></td></tr>";
   }
   function weekTable(V, groups) {
@@ -1307,7 +1330,7 @@
         '<button class="btn" data-act="print" data-id="' + esc(quizId) + '">인쇄</button><span></span>' +
         (starKs.length ? '<button class="btn" data-act="ovrun" data-mode="star">별표 ' + starKs.length + "문제</button>" : "") +
         (wrongKs.length ? '<button class="btn" data-act="ovrun" data-mode="wrong">틀린 ' + wrongKs.length + "문제</button>" : "") +
-        (ex ? '<button class="btn" data-act="begin">새로 시작</button><button class="btn primary" data-act="continue" data-id="' + ex.id + '">이어 풀기 ' + Object.keys(ex.answers).length + " / " + ex.keys.length + "</button>"
+        (ex ? '<button class="btn" data-act="discard" data-id="' + ex.id + '" data-ov="' + esc(quizId) + '">버리기</button><button class="btn" data-act="begin">새로 시작</button><button class="btn primary" data-act="continue" data-id="' + ex.id + '">이어 풀기 ' + Object.keys(ex.answers).length + " / " + ex.keys.length + "</button>"
           : '<button class="btn primary wide-btn" data-act="begin">' + (mix ? "시작" : "전체 시작") + "</button>") +
       "</div>";
     setHTML(html);
@@ -1953,7 +1976,6 @@
   }
 
   function qWeekKey(r) { return isExam(r.quiz) ? "x" : String(weekNum(r.quiz)); }
-  function wrongMatch(s, cnt) { return !!s && ((cnt.recent && !s.lastOk) || (cnt.one && s.wrong === 1) || (cnt.many && s.wrong >= 2)); }
   let bankOrder = null;
   function qOrd(k) {
     if (!bankOrder) { bankOrder = {}; BANK.forEach(function (z, i) { bankOrder[z.id] = i; }); }
@@ -1984,62 +2006,149 @@
     }
     return '<div class="qdetail">' + h + '<div class="explain">' + explanationHTML(key, order, null, r) + "</div></div>";
   }
-  let rvSel = {}, rvUndo = null;
+  let rvSel = {}, rvUndo = null, rvSubj = "all";
   const rvOpen = {};
   function rvState() {
-    settings.rv = Object.assign({ w: 1, s: 1, subj: settings.subject || "all", week: "all", cnt: { recent: 1, one: 1, many: 1 } }, settings.rv || {});
-    return settings.rv;
+    const f = settings.rv = Object.assign({ w: 1, s: 1, week: "all", cnt: "all", sort: "date" }, settings.rv || {});
+    if (typeof f.cnt !== "string") f.cnt = "all";
+    delete f.subj;
+    return f;
   }
-  function rvScope(st, f) {
-    return reviewPool(st).map(function (k) { const r = qByKey(k), s = st[k]; return { key: k, r: r, s: s, w: inWrong(k, s), star: isStar(k) }; })
-      .filter(function (x) { return (f.subj === "all" || x.r.quiz.subjectId === f.subj) && (f.week === "all" || qWeekKey(x.r) === f.week); });
+  let subjOrd = null;
+  function subjIds() {
+    const ids = [];
+    GRADES.forEach(function (g) { subjectsOfGrade(g).forEach(function (x) { if (ids.indexOf(x.id) < 0) ids.push(x.id); }); });
+    SUBJECTS.forEach(function (x) { if (ids.indexOf(x.id) < 0) ids.push(x.id); });
+    return ids;
+  }
+  function sOrd(sid) {
+    if (!subjOrd) { subjOrd = {}; subjIds().forEach(function (id, i) { subjOrd[id] = i; }); }
+    return sid in subjOrd ? subjOrd[sid] : 999;
+  }
+  function rvSortFn(sort) {
+    const wk = function (a, b) { return sOrd(a.r.quiz.subjectId) - sOrd(b.r.quiz.subjectId) || weekSort(a.key, b.key); };
+    if (sort === "week") return wk;
+    if (sort === "count") return function (a, b) { return ((b.s && b.s.wrong) || 0) - ((a.s && a.s.wrong) || 0) || b.lw - a.lw || wk(a, b); };
+    return function (a, b) { return b.lw - a.lw || wk(a, b); };
+  }
+  function mdOf(d) { return (d.getMonth() + 1) + "월 " + d.getDate() + "일"; }
+  function rvSummary(h, P) {
+    const nd = Math.round((P.b - P.a) / 864e5), bd = nd <= 31 ? 1 : nd <= 217 ? 7 : 30, nb = Math.ceil(nd / bd);
+    const by = {}, z = function () { const x = []; for (let i = 0; i < nb; i++) x.push(0); return x; };
+    h.forEach(function (a) {
+      if (a.ts < P.a || a.ts >= P.b) return;
+      const d = new Date(a.ts), bi = Math.floor(Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - P.a) / 864e5) / bd);
+      (a.items || []).forEach(function (it) {
+        const qz = BY_ID[it.key.slice(0, it.key.lastIndexOf("#"))];
+        if (!qz) return;
+        const o = by[qz.subjectId] || (by[qz.subjectId] = { n: 0, w: 0, bn: z(), bw: z() });
+        o.n++; o.bn[bi]++;
+        if (!it.correct) { o.w++; o.bw[bi]++; }
+      });
+    });
+    return { by: by, nb: nb, bd: bd, unit: bd === 1 ? "날마다" : bd === 7 ? "주마다" : "30일마다" };
+  }
+  function barPath(x, y, w, h) {
+    const r = Math.min(2, w / 2, h), f = function (v) { return +v.toFixed(2); };
+    return "M" + f(x) + " " + f(y + h) + "V" + f(y + r) + "Q" + f(x) + " " + f(y) + " " + f(x + r) + " " + f(y) + "H" + f(x + w - r) +
+      "Q" + f(x + w) + " " + f(y) + " " + f(x + w) + " " + f(y + r) + "V" + f(y + h) + "Z";
+  }
+  function sparkSVG(o, S, max, P, name) {
+    const W = 168, H = 28, cw = W / S.nb, bw = Math.max(1, Math.min(22, cw - 2)), d0 = ymdDate(P.from);
+    let s = '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(name + " " + S.unit + " 오답") + '">' +
+      '<line class="base" x1="0" x2="' + W + '" y1="' + (H - 0.5) + '" y2="' + (H - 0.5) + '"/>';
+    for (let i = 0; i < S.nb; i++) {
+      const v = o ? o.bw[i] : 0, n = o ? o.bn[i] : 0, x0 = i * cw;
+      const ds = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i * S.bd);
+      let de = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + (i + 1) * S.bd - 1);
+      if (ymd(de) > P.to) de = ymdDate(P.to);
+      if (v) { const bh = Math.max(2, v / max * (H - 3)); s += '<path class="bar" d="' + barPath(x0 + (cw - bw) / 2, H - bh, bw, bh) + '"/>'; }
+      s += '<rect class="hit" x="' + x0.toFixed(2) + '" y="0" width="' + cw.toFixed(2) + '" height="' + H + '"><title>' +
+        (S.bd === 1 || ymd(ds) === ymd(de) ? mdOf(ds) : mdOf(ds) + " ~ " + mdOf(de)) + "  오답 " + v + " / 풀이 " + n + "</title></rect>";
+    }
+    return s + "</svg>";
+  }
+  function rvPeriodHTML() {
+    const P = period();
+    return '<span class="fg"><span class="fl">기간</span><span class="dates"><input type="date" data-rvp="from" value="' + P.from + '" max="' + P.to + '" aria-label="시작 날짜"><span>~</span>' +
+      '<input type="date" data-rvp="to" value="' + P.to + '" min="' + P.from + '" aria-label="끝 날짜"></span></span>';
+  }
+  function rvCntHTML(cur, act) {
+    return '<span class="fg"><span class="fl">오답 횟수</span><div class="seg">' + [["all", "전체"], ["one", "1회"], ["many", "2회 이상"]].map(function (o) {
+      return '<button type="button" data-act="' + act + '" data-k="' + o[0] + '" class="' + (cur === o[0] ? "on" : "") + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + "</button>";
+    }).join("") + "</div></span>";
   }
   function renderReview() {
     page = "review";
     setNav("");
-    const V = viewCtx(), st = statsOf(V), f = rvState();
-    const all = reviewPool(st).map(qByKey);
-    const scope = rvScope(st, f);
-    const nW = scope.filter(function (x) { return x.w && wrongMatch(x.s, f.cnt); }).length, nS = scope.filter(function (x) { return x.star; }).length;
-    const rows = scope.filter(function (x) { return (f.w && x.w && wrongMatch(x.s, f.cnt)) || (f.s && x.star); })
-      .sort(function (a, b) { return (a.r.quiz.subjectId < b.r.quiz.subjectId ? -1 : a.r.quiz.subjectId > b.r.quiz.subjectId ? 1 : 0) || weekSort(a.key, b.key); });
-    Object.keys(rvSel).forEach(function (k) { if (!rows.some(function (x) { return x.key === k; })) delete rvSel[k]; });
-    const subIds = all.map(function (r) { return r.quiz.subjectId; }).filter(function (s, i, a) { return a.indexOf(s) === i; });
-    if (f.subj !== "all" && subIds.indexOf(f.subj) < 0 && SUBJ[f.subj]) subIds.push(f.subj);
-    const wks = all.filter(function (r) { return f.subj === "all" || r.quiz.subjectId === f.subj; }).map(qWeekKey)
-      .filter(function (w, i, a) { return a.indexOf(w) === i; }).sort(function (a, b) { return (a === "x" ? 999 : +a) - (b === "x" ? 999 : +b); });
+    const V = viewCtx(), st = statsOf(V), f = rvState(), P = period();
+    if (rvSubj !== "all" && !SUBJ[rvSubj]) rvSubj = "all";
+    const one = rvSubj !== "all";
+    const pool = reviewPool(st, P).map(function (k) {
+      const r = qByKey(k), s = st[k], lw = wrongAt(k, s, P);
+      return { key: k, r: r, s: s, lw: lw, w: !!lw && cntMatch(s, f.cnt), star: isStar(k) };
+    });
     const tg = function (act, k, on, label) { return '<button type="button" data-act="' + act + '" data-k="' + k + '" class="' + (on ? "on" : "") + '" aria-pressed="' + !!on + '">' + label + "</button>"; };
     const revS = sessionList().filter(function (s) { return isRev(s.quizId); });
-    let main = revS.map(function (s) {
+    let main = "<h1>복습</h1>" + revS.map(function (s) {
       return '<div class="rv-resume"><span>풀던 복습 세트</span><span>' + (SUBJ[subjectOf(s.quizId)] ? esc(SUBJ[subjectOf(s.quizId)].name) : "") + "</span><span>" + Object.keys(s.answers).length + " / " + s.keys.length + "</span>" +
         '<span class="sp"></span><button class="btn sm" data-act="discard" data-id="' + s.id + '">버리기</button><button class="btn sm primary" data-act="resume" data-id="' + s.id + '">이어 풀기</button></div>';
     }).join("");
-    main += '<div class="filters">' +
-        '<div class="seg multi">' + tg("rvk", "w", f.w, "오답 " + nW) + tg("rvk", "s", f.s, "별표 " + nS) + "</div>" +
-        '<select data-rv="subj" aria-label="과목"><option value="all">전체 과목</option>' + subIds.map(function (s) {
-          return '<option value="' + s + '"' + (f.subj === s ? " selected" : "") + ">" + esc(SUBJ[s] ? SUBJ[s].name : s) + "</option>";
-        }).join("") + "</select>" +
+    main += '<div class="filters">' + rvPeriodHTML() + rvCntHTML(f.cnt, "rvc") +
+      '<span class="sp"></span><button class="btn primary" data-act="rbuild">복습 세트 만들기</button></div>';
+
+    const S = rvSummary(V.h, P), starBy = {};
+    pool.forEach(function (x) { if (x.star) starBy[x.r.quiz.subjectId] = (starBy[x.r.quiz.subjectId] || 0) + 1; });
+    const sids = one ? [rvSubj] : subjIds().filter(function (id) { return (S.by[id] && S.by[id].n) || starBy[id]; });
+    let max = 1;
+    SUBJECTS.forEach(function (x) { if (S.by[x.id]) S.by[x.id].bw.forEach(function (v) { if (v > max) max = v; }); });
+    if (sids.length) {
+      main += '<div class="table-wrap"><table class="t rvs"><thead><tr><th>과목</th><th class="num">풀이</th><th class="num">오답</th><th class="num">오답률</th><th class="tr">' + S.unit + " 오답</th><th class=\"num\">별표</th></tr></thead><tbody>" +
+        sids.map(function (id) {
+          const o = S.by[id], nm = SUBJ[id] ? SUBJ[id].name : id;
+          return "<tr" + (one ? "" : ' data-act="rvsubj" data-sid="' + id + '"') + '><td class="sj">' + (one ? esc(nm) : '<button type="button" class="lnk" data-act="rvsubj" data-sid="' + id + '">' + esc(nm) + "</button>") + "</td>" +
+            '<td class="num">' + (o ? o.n : 0) + '</td><td class="num">' + (o ? o.w : 0) + '</td><td class="num">' + (o && o.n ? Math.round(o.w / o.n * 100) + "%" : "") + "</td>" +
+            '<td class="tr">' + sparkSVG(o, S, max, P, nm) + '</td><td class="num">' + (starBy[id] || "") + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
+    } else main += '<p class="empty">이 기간에 푼 문항이 없습니다.</p>';
+
+    let rows, scopeAll;
+    const sortHTML = '<span class="fg"><span class="fl">정렬</span><div class="seg">' + tg("rvsort", "date", f.sort === "date", "틀린 날") + tg("rvsort", "count", f.sort === "count", "틀린 횟수") + tg("rvsort", "week", f.sort === "week", "주 차") + "</div></span>";
+    if (!one) {
+      rows = pool.filter(function (x) { return x.w; });
+      main += '<div class="hd"><h2>오답 ' + rows.length + "문항</h2>" + sortHTML + "</div>";
+    } else {
+      scopeAll = pool.filter(function (x) { return x.r.quiz.subjectId === rvSubj; });
+      const wks = scopeAll.map(function (x) { return qWeekKey(x.r); }).filter(function (w, i, a) { return a.indexOf(w) === i; })
+        .sort(function (a, b) { return (a === "x" ? 999 : +a) - (b === "x" ? 999 : +b); });
+      if (f.week !== "all" && wks.indexOf(f.week) < 0) f.week = "all";
+      const scope = scopeAll.filter(function (x) { return f.week === "all" || qWeekKey(x.r) === f.week; });
+      const nW = scope.filter(function (x) { return x.w; }).length, nS = scope.filter(function (x) { return x.star; }).length;
+      rows = scope.filter(function (x) { return (f.w && x.w) || (f.s && x.star); });
+      main += '<div class="hd"><h2>' + esc(SUBJ[rvSubj].name) + '<button type="button" class="lnk" data-act="rvsubj" data-sid="all">전체 과목</button></h2>' + sortHTML + "</div>" +
+        '<div class="filters"><div class="seg multi">' + tg("rvk", "w", f.w, "오답 " + nW) + tg("rvk", "s", f.s, "별표 " + nS) + "</div>" +
         '<select data-rv="week" aria-label="주 차"><option value="all">주 차 전체</option>' + wks.map(function (w) {
           return '<option value="' + w + '"' + (f.week === w ? " selected" : "") + ">" + (w === "x" ? "기출 시험" : w + "주 차") + "</option>";
-        }).join("") + "</select>" +
-        '<div class="seg multi" aria-label="오답 횟수">' + tg("rvc", "recent", f.cnt.recent, "최근") + tg("rvc", "one", f.cnt.one, "1회") + tg("rvc", "many", f.cnt.many, "2회 이상") + "</div>" +
-        '<span class="sp"></span><button class="btn primary" data-act="rbuild">복습 세트 만들기</button></div>';
+        }).join("") + "</select></div>";
+    }
+    rows.sort(rvSortFn(f.sort));
+    Object.keys(rvSel).forEach(function (k) { if (!rows.some(function (x) { return x.key === k; })) delete rvSel[k]; });
     if (rvUndo) main += '<div class="undo">오답에서 ' + rvUndo.keys.length + '문항을 뺐습니다. <button type="button" class="lnk" data-act="rvundo">되돌리기</button></div>';
-    if (!rows.length) main += '<p class="empty">' + (all.length ? "고른 조건에 맞는 문항이 없습니다." : "아직 틀린 문항이나 별표 문항이 없습니다.") + "</p>";
+    if (!rows.length) main += '<p class="empty">' + (one ? (scopeAll.length ? "고른 조건에 맞는 문항이 없습니다." : "이 과목은 이 기간에 틀린 문항과 별표 문항이 없습니다.") : "이 기간에 틀린 문항이 없습니다.") + "</p>";
     else {
       const nsel = Object.keys(rvSel).length;
       main += '<div class="table-wrap"><table class="t rv"><thead><tr><th class="cb"><input type="checkbox" data-rvall aria-label="모두 고르기"' + (nsel && nsel === rows.length ? " checked" : "") + "></th>" +
-        '<th>주 차</th><th>문항</th><th class="num">틀림</th><th>최근</th><th>별표</th><th></th></tr></thead><tbody>' +
+        '<th class="wc">주 차</th><th>문항</th><th class="num">틀림</th><th class="ld">마지막 오답</th><th>별표</th><th class="xc"></th></tr></thead><tbody>' +
         rows.map(function (x) {
           const k = x.key, open = !!rvOpen[k];
           return '<tr class="qrow' + (open ? " open" : "") + '"><td class="cb"><input type="checkbox" data-rvsel="' + esc(k) + '"' + (rvSel[k] ? " checked" : "") + ' aria-label="고르기"></td>' +
-            "<td>" + (isExam(x.r.quiz) ? "기출" : weekNum(x.r.quiz) || "") + "</td>" +
+            '<td class="wc">' + (isExam(x.r.quiz) ? "기출" : weekNum(x.r.quiz) || "") + "</td>" +
             '<td class="stem"><button type="button" class="qx" data-act="rvopen" data-key="' + esc(k) + '" aria-expanded="' + open + '"><span class="s1">' + fmt(stemOf(qStem(x.r.q).replace("[공통 지문] ", ""))) + "</span>" +
-              '<span class="src">' + (f.subj === "all" && SUBJ[x.r.quiz.subjectId] ? esc(SUBJ[x.r.quiz.subjectId].name) + " " : "") + esc(koWeek(srcShort(x.r))) + "</span></button></td>" +
+              '<span class="src">' + (!one && SUBJ[x.r.quiz.subjectId] ? esc(SUBJ[x.r.quiz.subjectId].name) + " " : "") + esc(koWeek(srcShort(x.r))) + "</span></button></td>" +
             '<td class="num badw">' + (x.s && x.s.wrong ? x.s.wrong + "회" : "") + "</td>" +
-            "<td>" + (x.s ? (x.s.lastOk ? '<span class="okc">맞힘</span>' : '<span class="badc">틀림</span>') : "") + "</td>" +
+            '<td class="ld">' + (x.lw ? fmtDay(x.lw) : "") + "</td>" +
             "<td>" + starBtn(k) + "</td>" +
-            "<td>" + (x.w ? '<button type="button" class="btn sm" data-act="rvunwrong" data-key="' + esc(k) + '">오답에서 빼기</button>' : "") + "</td></tr>" +
+            '<td class="xc">' + (x.lw ? '<button type="button" class="btn sm" data-act="rvunwrong" data-key="' + esc(k) + '">오답에서 빼기</button>' : "") + "</td></tr>" +
             (open ? '<tr class="qdet"><td></td><td colspan="6">' + qDetailHTML(k) + "</td></tr>" : "");
         }).join("") + "</tbody></table></div>" +
         '<div class="bulk"><span class="hint" id="rvN">' + nsel + "개 선택</span>" +
@@ -2068,18 +2177,20 @@
 
   let rbKeys = null;
   function rbState() {
-    settings.rb = Object.assign({ w: 1, s: 1, cnt: { recent: 1, one: 1, many: 1 }, subj: settings.subject, off: {}, src: { lec: 1, ex: 1 }, order: "week", n: 30 }, settings.rb || {});
+    settings.rb = Object.assign({ w: 1, s: 1, cnt: "all", subj: settings.subject, off: {}, src: { lec: 1, ex: 1 }, order: "week", n: 30 }, settings.rb || {});
+    if (typeof settings.rb.cnt !== "string") settings.rb.cnt = "all";
     if (!SUBJ[settings.rb.subj]) settings.rb.subj = settings.subject;
     return settings.rb;
   }
   function rbAll(st, b) {
     return reviewPool(st).filter(function (k) { return qByKey(k).quiz.subjectId === b.subj; });
   }
+  function rbWrong(st, k, b) { return !!wrongAt(k, st[k], period()) && cntMatch(st[k], b.cnt); }
   function rbCands(st, b) {
     return rbAll(st, b).filter(function (k) {
       const r = qByKey(k), ex = isExam(r.quiz) || !!r.quiz.exset;
       if (b.off[qWeekKey(r)] || !b.src[ex ? "ex" : "lec"]) return false;
-      return (b.w && inWrong(k, st[k]) && wrongMatch(st[k], b.cnt)) || (b.s && isStar(k));
+      return (b.w && rbWrong(st, k, b)) || (b.s && isStar(k));
     });
   }
   function rbPick(st, b) {
@@ -2102,15 +2213,18 @@
     const wks = allK.map(function (k) { return qWeekKey(qByKey(k)); }).filter(function (w, i, a) { return a.indexOf(w) === i; })
       .sort(function (x, y) { return (x === "x" ? 999 : +x) - (y === "x" ? 999 : +y); });
     const c = rbCands(st, b);
-    const cw = c.filter(function (k) { return inWrong(k, st[k]) && wrongMatch(st[k], b.cnt); }).length, cs = c.filter(isStar).length;
-    const both = c.filter(function (k) { return isStar(k) && inWrong(k, st[k]) && wrongMatch(st[k], b.cnt); }).length;
+    const cw = c.filter(function (k) { return rbWrong(st, k, b); }).length, cs = c.filter(isStar).length;
+    const both = c.filter(function (k) { return isStar(k) && rbWrong(st, k, b); }).length;
     const take = b.n ? Math.min(b.n, c.length) : c.length;
     const ck = function (attr, on, label) { return '<label class="ck"><input type="checkbox" ' + attr + (on ? " checked" : "") + ">" + label + "</label>"; };
     const subs = SUBJECTS.filter(function (s) { return reviewPool(st).some(function (k) { return qByKey(k).quiz.subjectId === s.id; }) || s.id === b.subj; });
     setHTML('<h1 class="ov-t">복습 세트 만들기</h1>' +
       '<div class="optg">' +
         '<div class="k">종류</div><div>' + ck('data-rb="w"', b.w, "오답") + ck('data-rb="s"', b.s, "별표") + "</div>" +
-        '<div class="k">오답 횟수</div><div>' + ck('data-rbc="recent"', b.cnt.recent, "최근") + ck('data-rbc="one"', b.cnt.one, "1회") + ck('data-rbc="many"', b.cnt.many, "2회 이상") + "</div>" +
+        '<div class="k">기간</div><div class="filters">' + rvPeriodHTML().replace(/<span class="fl">기간<\/span>/, "") + "</div>" +
+        '<div class="k">오답 횟수</div><div>' + [["all", "전체"], ["one", "1회"], ["many", "2회 이상"]].map(function (o) {
+            return '<label class="ck"><input type="radio" name="rbc" data-rbc="' + o[0] + '"' + (b.cnt === o[0] ? " checked" : "") + ">" + o[1] + "</label>";
+          }).join("") + "</div>" +
         '<div class="k">범위</div><div><select data-rb="subj" aria-label="과목">' + subs.map(function (s) {
             return '<option value="' + s.id + '"' + (s.id === b.subj ? " selected" : "") + ">" + esc(s.name) + "</option>";
           }).join("") + "</select>" +
@@ -2126,7 +2240,7 @@
       "</div>" +
       '<div class="count"><div class="gap"><b>' + c.length + "문항 중 " + take + "문항</b><span>오답 " + cw + "</span><span>별표 " + cs + "</span><span>겹침 " + both + "</span></div>" +
         '<span class="acts"><button class="btn" data-act="rbview"' + (take ? "" : " disabled") + '>문항만 보기</button><button class="btn primary" data-act="rbrun"' + (take ? "" : " disabled") + ">풀기</button></span></div>" +
-      '<div class="ov-acts"><button class="btn" data-act="review">복습으로</button></div>');
+      '<div class="ov-acts"><button class="btn" data-act="review" data-keep="1">복습으로</button></div>');
   }
   function renderBuildView() {
     page = "";
@@ -2397,7 +2511,7 @@
       if (confirm("풀던 세트를 버릴까요? 되돌릴 수 없습니다.")) {
         dropSession(id);
         if (session && session.id === id) session = null;
-        rerender(true);
+        if (b.dataset.ov) renderOverview(b.dataset.ov); else rerender(true);
       }
     }
     else if (act === "history") renderHistory();
@@ -2412,9 +2526,11 @@
     else if (act === "news") { renderNews(); window.scrollTo({ top: 0 }); }
     else if (act === "rec") { settings.rec[b.dataset.k] = b.dataset.v; saveSettings(); renderHistory(); }
     else if (act === "recopen") { recOpen[id] = !recOpen[id]; renderHistory(); }
-    else if (act === "review") { rvUndo = null; renderReview(); window.scrollTo({ top: 0 }); }
+    else if (act === "review") { if (!b.dataset.keep) rvSubj = "all"; rvUndo = null; renderReview(); window.scrollTo({ top: 0 }); }
+    else if (act === "rvsubj") { rvSubj = b.dataset.sid; rvState().week = "all"; saveSettings(); rvSel = {}; rvUndo = null; renderReview(); window.scrollTo({ top: 0 }); }
     else if (act === "rvk") { const f = rvState(); f[b.dataset.k] = f[b.dataset.k] ? 0 : 1; saveSettings(); rvUndo = null; renderReview(); }
-    else if (act === "rvc") { const f = rvState(); f.cnt = Object.assign({}, f.cnt); f.cnt[b.dataset.k] = f.cnt[b.dataset.k] ? 0 : 1; saveSettings(); rvUndo = null; renderReview(); }
+    else if (act === "rvc") { rvState().cnt = b.dataset.k; saveSettings(); rvUndo = null; renderReview(); }
+    else if (act === "rvsort") { rvState().sort = b.dataset.k; saveSettings(); renderReview(); }
     else if (act === "rvopen") { rvOpen[b.dataset.key] = !rvOpen[b.dataset.key]; renderReview(); }
     else if (act === "rvunwrong") rvExclude([b.dataset.key]);
     else if (act === "rvundo") {
@@ -2426,17 +2542,17 @@
       rvUndo = null; renderReview();
     }
     else if (act === "rvbulk") {
-      const keys = Object.keys(rvSel).sort(function (x, y) {
-        const rx = qByKey(x), ry = qByKey(y);
-        return (rx.quiz.subjectId < ry.quiz.subjectId ? -1 : rx.quiz.subjectId > ry.quiz.subjectId ? 1 : 0) || weekSort(x, y);
-      });
+      const keys = Array.prototype.map.call(app.querySelectorAll("[data-rvsel]"), function (c) { return c.dataset.rvsel; }).filter(function (k) { return rvSel[k]; });
       if (!keys.length) return;
       const op = b.dataset.op;
       if (op === "unwrong") rvExclude(keys.filter(function (k) { return inWrong(k, qStats(history())[k]); }));
       else if (op === "star") { setStar(keys, true); rvSel = {}; renderReview(); }
       else if (op === "solve") { rvSel = {}; rvSolve(keys); }
     }
-    else if (act === "rbuild") { renderBuild(); window.scrollTo({ top: 0 }); }
+    else if (act === "rbuild") {
+      if (page === "review" && rvSubj !== "all") { const r = rbState(); if (r.subj !== rvSubj) { r.subj = rvSubj; r.off = {}; saveSettings(); } }
+      renderBuild(); window.scrollTo({ top: 0 });
+    }
     else if (act === "rbweeks") {
       const r = rbState(), st = qStats(history());
       r.off = {};
@@ -2460,7 +2576,8 @@
     if (d.msel === "grade") { settings.grade = el.value; settings.subject = null; ensureSelection(); renderHome(); return; }
     if (d.msel === "subject") { if (el.value) goSubject(el.value); return; }
     if (d.rec) { settings.rec[d.rec] = el.value; if (d.rec === "subj") settings.rec.week = "all"; saveSettings(); renderHistory(); return; }
-    if (d.rv) { const f = rvState(); f[d.rv] = el.value; if (d.rv === "subj") f.week = "all"; saveSettings(); rvUndo = null; renderReview(); return; }
+    if (d.rvp) { setPeriod(d.rvp, el.value); rvUndo = null; if (page === "review") renderReview(); else renderBuild(); return; }
+    if (d.rv) { rvState()[d.rv] = el.value; saveSettings(); rvUndo = null; renderReview(); return; }
     if (d.rvsel !== undefined) { if (el.checked) rvSel[d.rvsel] = 1; else delete rvSel[d.rvsel]; rvRefreshBulk(); return; }
     if (d.rvall !== undefined) {
       Array.prototype.forEach.call(app.querySelectorAll("[data-rvsel]"), function (c) { c.checked = el.checked; if (el.checked) rvSel[c.dataset.rvsel] = 1; else delete rvSel[c.dataset.rvsel]; });
@@ -2471,7 +2588,7 @@
     if (d.rb === "w" || d.rb === "s") r[d.rb] = el.checked ? 1 : 0;
     else if (d.rb === "subj") { r.subj = el.value; r.off = {}; }
     else if (d.rb === "n") r.n = +el.value;
-    else if (d.rbc) { r.cnt = Object.assign({}, r.cnt); r.cnt[d.rbc] = el.checked ? 1 : 0; }
+    else if (d.rbc) r.cnt = d.rbc;
     else if (d.rbw) { r.off = Object.assign({}, r.off); if (el.checked) delete r.off[d.rbw]; else r.off[d.rbw] = 1; }
     else if (d.rbs) { r.src = Object.assign({}, r.src); r.src[d.rbs] = el.checked ? 1 : 0; }
     else if (d.rbo) r.order = d.rbo;
