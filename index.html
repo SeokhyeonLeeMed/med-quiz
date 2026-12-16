@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="mq-ver" content="78f5e1934df4">
+<meta name="theme-color" content="#22344d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KU MedQ">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<title>KU MedQ</title>
+<script>try{var t=localStorage.getItem("mq_theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+<script>try{var f=JSON.parse(localStorage.getItem("mq_font")||"null");if(f&&f.user){var r=document.documentElement;if(f.uiCss)r.style.setProperty("--font",f.uiCss);if(f.qCss)r.style.setProperty("--qfont",f.qCss);[f.uiUrl,f.qUrl].forEach(function(u){if(!u||document.querySelector('link[data-mqfont="'+u+'"]'))return;var l=document.createElement("link");l.rel="stylesheet";l.media="print";l.setAttribute("data-mqfont",u);l.href=u;l.onload=function(){this.media="all";};document.head.appendChild(l);});}}catch(e){}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" media="print" onload="this.media='all'" data-mqfont="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="s/2d364fce25a0.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="brand" id="homeBtn" type="button">
+    <span class="brand-text">KU MedQ</span>
+  </button>
+  <nav class="topnav">
+    <button type="button" id="syncChip" class="sync-chip" hidden>동기화</button>
+    <button type="button" id="navHistory" class="navbtn">기록</button>
+    <button type="button" id="navSettings" class="navbtn hide-m" aria-haspopup="dialog">사이트 설정</button>
+    <button type="button" id="navMenu" class="navbtn menu-btn" aria-label="메뉴" aria-haspopup="menu">≡</button>
+  </nav>
+</header>
+<main id="app"><p class="sub">불러오는 중…</p></main>
+<div id="lightbox" class="lightbox" hidden>
+  <div class="lb-inner">
+    <button type="button" class="lb-close" id="lbClose" aria-label="닫기">✕</button>
+    <img id="lbImg" alt="">
+    <div class="lb-cap" id="lbCap"></div>
+  </div>
+</div>
+<script src="s/b3ff7ef4fc04.js"></script>
+<script src="s/334f1e469439.js"></script>
+<script src="s/e65afab3d792.js"></script>
+<script src="s/7e2363bfe8df.js"></script>
+<script src="s/1d7dd637be2f.js"></script>
+</body>
+</html>
