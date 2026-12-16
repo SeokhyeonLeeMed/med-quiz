@@ -326,7 +326,7 @@
     const ad = document.getElementById("navAdmin");
     if (ad) ad.classList.toggle("active", which === "admin");
   }
-  function modeLabel(m) { return m === "wrong" ? "틀린 문항" : m === "star" ? "별표 문항" : m === "mix" ? "랜덤" : m === "review" ? "복습" : "전체"; }
+  function modeLabel(m) { return m === "wrong" ? "틀린 문항" : m === "star" ? "★ 문항" : m === "mix" ? "랜덤" : m === "review" ? "복습" : "전체"; }
 
   function subjectsOfGrade(g) { return SUBJECTS.filter(function (s) { return s.grade === g; }); }
   function quizzesOfSubject(sid) { return BANK.filter(function (q) { return q.subjectId === sid; }); }
@@ -1060,7 +1060,7 @@
     });
     const nr = reviewCount(V), nn = newsCount();
     h += "<hr>" +
-      '<button type="button" data-act="review" class="' + (active === "review" ? "on" : "") + '">복습 (오답·별표)' + (nr ? '<span class="n">' + nr + "</span>" : "") + "</button>" +
+      '<button type="button" data-act="review" class="' + (active === "review" ? "on" : "") + '">복습 (오답·★)' + (nr ? '<span class="n">' + nr + "</span>" : "") + "</button>" +
       '<button type="button" data-act="news" class="' + (active === "news" ? "on" : "") + '">새 소식' + (nn ? '<span class="n">' + nn + "</span>" : "") + "</button>";
     return '<nav class="side" aria-label="과목">' + h + "</nav>";
   }
@@ -1252,7 +1252,7 @@
   }
   function starBtn(key) {
     const on = isStar(key);
-    return '<button type="button" class="star' + (on ? " on" : "") + '" data-act="star" data-key="' + esc(key) + '" aria-pressed="' + on + '" title="별표">' + (on ? "★" : "☆") + "</button>";
+    return '<button type="button" class="star' + (on ? " on" : "") + '" data-act="star" data-key="' + esc(key) + '" aria-pressed="' + on + '">' + (on ? "★" : "☆") + "</button>";
   }
   function renderOverview(quizId) {
     const mix = isMix(quizId);
@@ -1321,14 +1321,14 @@
     html += '<details class="ov-how"><summary>풀이 방법</summary><ul>' +
       "<li>답안 표기란의 번호를 누르면 그 문항으로 갑니다.</li>" +
       "<li>답하지 않고 넘긴 문항은 점선 칸으로 남고, 끝낼 때 틀린 것으로 셉니다.</li>" +
-      "<li>S 키나 ☆ 단추로 별표를 붙입니다. 별표 문항은 복습에서 모아 풉니다.</li>" +
+      "<li>S 키나 ☆ 단추를 누르면 ★로 바뀝니다. ★ 문항은 복습에서 모아 풉니다.</li>" +
       (cnt.self ? "<li>주관식은 모범 답안과 같으면 맞힘, 다르면 해설을 보고 직접 채점합니다.</li>" : "") +
       "</ul></details>" +
       (ex && (ex.redo || ex.dropped) ? '<p class="ov-note">' + [ex.redo ? "문항이 바뀌어 " + ex.redo + "개는 다시 풀어야 합니다." : "",
         ex.dropped ? "없어진 문항 " + ex.dropped + "개는 뺐습니다." : ""].filter(Boolean).join(" ") + "</p>" : "") +
       '<div class="ov-acts"><button class="btn" data-act="home">목록으로</button>' +
         '<button class="btn" data-act="print" data-id="' + esc(quizId) + '">인쇄</button><span></span>' +
-        (starKs.length ? '<button class="btn" data-act="ovrun" data-mode="star">별표 ' + starKs.length + "문제</button>" : "") +
+        (starKs.length ? '<button class="btn" data-act="ovrun" data-mode="star">★ ' + starKs.length + "문제</button>" : "") +
         (wrongKs.length ? '<button class="btn" data-act="ovrun" data-mode="wrong">틀린 ' + wrongKs.length + "문제</button>" : "") +
         (ex ? '<button class="btn" data-act="discard" data-id="' + ex.id + '" data-ov="' + esc(quizId) + '">버리기</button><button class="btn" data-act="begin">새로 시작</button><button class="btn primary" data-act="continue" data-id="' + ex.id + '">이어 풀기 ' + Object.keys(ex.answers).length + " / " + ex.keys.length + "</button>"
           : '<button class="btn primary wide-btn" data-act="begin">' + (mix ? "시작" : "전체 시작") + "</button>") +
@@ -1401,7 +1401,7 @@
       '<div class="qh-r"><span>' + num + " / " + total + "</span><span>" + (end ? "답함 " + doneN : "맞힘 " + correctN + " / " + doneN) + "</span></div></div>" +
       '<div class="progress"><i style="width:' + (doneN / total * 100) + '%"></i></div>' +
       '<div class="qwrap">' + qmap +
-      '<div class="card qcard"><button type="button" class="qstar' + (starOn ? " on" : "") + '" data-act="star" data-key="' + esc(key) + '" aria-pressed="' + starOn + '" title="별표 (S)">' + (starOn ? "★ 별표" : "☆ 별표") + "</button>" +
+      '<div class="card qcard"><button type="button" class="qstar' + (starOn ? " on" : "") + '" data-act="star" data-key="' + esc(key) + '" aria-pressed="' + starOn + '" title="S 키">' + (starOn ? "★" : "☆") + "</button>" +
         (showSrc ? '<div class="qsrc">' +
           (from ? '<span class="from"><b>출처</b> ' + from + "</span>" : "") +
           (q.alt ? ' <span class="badge alt">Claude 보완</span>' : "") +
@@ -1468,7 +1468,7 @@
     const rightPrimary = true;
     const navHTML = '<div class="qnav">' +
       '<button class="btn" data-act="prev"' + (session.pos === 0 ? " disabled" : "") + ">이전</button>" +
-      '<span class="hint keys">' + (t === "self" ? "<span>← 이전</span><span>→ 다음</span>" : "<span>1–9 선택</span><span>Enter 다음</span>") + "<span>S 별표</span></span>" +
+      '<span class="hint keys">' + (t === "self" ? "<span>← 이전</span><span>→ 다음</span>" : "<span>1–9 선택</span><span>Enter 다음</span>") + "<span>S ★</span></span>" +
       '<button class="btn' + (rightPrimary ? " primary" : "") + '" data-act="next">' + rightLabel + "</button>" +
       "</div>";
     html += navHTML;
@@ -1595,7 +1595,7 @@
         "</dl>" +
         '<div class="actions">' +
           (wrongN ? '<button class="btn" data-act="again" data-att="' + att.id + '" data-what="wrong">틀린 ' + wrongN + "문제</button>" : "") +
-          (starN ? '<button class="btn" data-act="again" data-att="' + att.id + '" data-what="star">별표 ' + starN + "문제</button>" : "") +
+          (starN ? '<button class="btn" data-act="again" data-att="' + att.id + '" data-what="star">★ ' + starN + "문제</button>" : "") +
           (BY_ID[att.quizId] ? '<button class="btn primary" data-act="start" data-id="' + att.quizId + '">전체 다시 풀기</button>'
             : isMix(att.quizId) ? '<button class="btn primary" data-act="start" data-id="' + att.quizId + '">새 랜덤 20문제</button>'
             : isRev(att.quizId) ? '<button class="btn primary" data-act="rbuild">복습 세트 만들기</button>' : "") +
@@ -2103,7 +2103,7 @@
     let max = 1;
     SUBJECTS.forEach(function (x) { if (S.by[x.id]) S.by[x.id].bw.forEach(function (v) { if (v > max) max = v; }); });
     if (sids.length) {
-      main += '<div class="table-wrap"><table class="t rvs"><thead><tr><th>과목</th><th class="num">풀이</th><th class="num">오답</th><th class="num">오답률</th><th class="tr">' + S.unit + " 오답</th><th class=\"num\">별표</th></tr></thead><tbody>" +
+      main += '<div class="table-wrap"><table class="t rvs"><thead><tr><th>과목</th><th class="num">풀이</th><th class="num">오답</th><th class="num">오답률</th><th class="tr">' + S.unit + " 오답</th><th class=\"num\">★</th></tr></thead><tbody>" +
         sids.map(function (id) {
           const o = S.by[id], nm = SUBJ[id] ? SUBJ[id].name : id;
           return "<tr" + (one ? "" : ' data-act="rvsubj" data-sid="' + id + '"') + '><td class="sj">' + (one ? esc(nm) : '<button type="button" class="lnk" data-act="rvsubj" data-sid="' + id + '">' + esc(nm) + "</button>") + "</td>" +
@@ -2126,7 +2126,7 @@
       const nW = scope.filter(function (x) { return x.w; }).length, nS = scope.filter(function (x) { return x.star; }).length;
       rows = scope.filter(function (x) { return (f.w && x.w) || (f.s && x.star); });
       main += '<div class="hd"><h2>' + esc(SUBJ[rvSubj].name) + '<button type="button" class="lnk" data-act="rvsubj" data-sid="all">전체 과목</button></h2>' + sortHTML + "</div>" +
-        '<div class="filters"><div class="seg multi">' + tg("rvk", "w", f.w, "오답 " + nW) + tg("rvk", "s", f.s, "별표 " + nS) + "</div>" +
+        '<div class="filters"><div class="seg multi">' + tg("rvk", "w", f.w, "오답 " + nW) + tg("rvk", "s", f.s, "★ " + nS) + "</div>" +
         '<select data-rv="week" aria-label="주 차"><option value="all">주 차 전체</option>' + wks.map(function (w) {
           return '<option value="' + w + '"' + (f.week === w ? " selected" : "") + ">" + (w === "x" ? "기출 시험" : w + "주 차") + "</option>";
         }).join("") + "</select></div>";
@@ -2134,11 +2134,11 @@
     rows.sort(rvSortFn(f.sort));
     Object.keys(rvSel).forEach(function (k) { if (!rows.some(function (x) { return x.key === k; })) delete rvSel[k]; });
     if (rvUndo) main += '<div class="undo">오답에서 ' + rvUndo.keys.length + '문항을 뺐습니다. <button type="button" class="lnk" data-act="rvundo">되돌리기</button></div>';
-    if (!rows.length) main += '<p class="empty">' + (one ? (scopeAll.length ? "고른 조건에 맞는 문항이 없습니다." : "이 과목은 이 기간에 틀린 문항과 별표 문항이 없습니다.") : "이 기간에 틀린 문항이 없습니다.") + "</p>";
+    if (!rows.length) main += '<p class="empty">' + (one ? (scopeAll.length ? "고른 조건에 맞는 문항이 없습니다." : "이 과목은 이 기간에 틀린 문항과 ★ 문항이 없습니다.") : "이 기간에 틀린 문항이 없습니다.") + "</p>";
     else {
       const nsel = Object.keys(rvSel).length;
       main += '<div class="table-wrap"><table class="t rv"><thead><tr><th class="cb"><input type="checkbox" data-rvall aria-label="모두 고르기"' + (nsel && nsel === rows.length ? " checked" : "") + "></th>" +
-        '<th class="wc">주 차</th><th>문항</th><th class="num">틀림</th><th class="ld">마지막 오답</th><th>별표</th><th class="xc"></th></tr></thead><tbody>' +
+        '<th class="wc">주 차</th><th>문항</th><th class="num">틀림</th><th class="ld">마지막 오답</th><th>★</th><th class="xc"></th></tr></thead><tbody>' +
         rows.map(function (x) {
           const k = x.key, open = !!rvOpen[k];
           return '<tr class="qrow' + (open ? " open" : "") + '"><td class="cb"><input type="checkbox" data-rvsel="' + esc(k) + '"' + (rvSel[k] ? " checked" : "") + ' aria-label="고르기"></td>' +
@@ -2153,7 +2153,7 @@
         }).join("") + "</tbody></table></div>" +
         '<div class="bulk"><span class="hint" id="rvN">' + nsel + "개 선택</span>" +
           '<button type="button" class="btn sm" data-act="rvbulk" data-op="unwrong"' + (nsel ? "" : " disabled") + ">선택한 문항 오답에서 빼기</button>" +
-          '<button type="button" class="btn sm" data-act="rvbulk" data-op="star"' + (nsel ? "" : " disabled") + ">별표</button>" +
+          '<button type="button" class="btn sm" data-act="rvbulk" data-op="star"' + (nsel ? "" : " disabled") + ">선택한 문항에 ★</button>" +
           '<button type="button" class="btn sm" data-act="rvbulk" data-op="solve"' + (nsel ? "" : " disabled") + ">선택한 문항 풀기</button></div>";
     }
     setShell(V, "review", main);
@@ -2220,7 +2220,7 @@
     const subs = SUBJECTS.filter(function (s) { return reviewPool(st).some(function (k) { return qByKey(k).quiz.subjectId === s.id; }) || s.id === b.subj; });
     setHTML('<h1 class="ov-t">복습 세트 만들기</h1>' +
       '<div class="optg">' +
-        '<div class="k">종류</div><div>' + ck('data-rb="w"', b.w, "오답") + ck('data-rb="s"', b.s, "별표") + "</div>" +
+        '<div class="k">종류</div><div>' + ck('data-rb="w"', b.w, "오답") + ck('data-rb="s"', b.s, "★") + "</div>" +
         '<div class="k">기간</div><div class="filters">' + rvPeriodHTML().replace(/<span class="fl">기간<\/span>/, "") + "</div>" +
         '<div class="k">오답 횟수</div><div>' + [["all", "전체"], ["one", "1회"], ["many", "2회 이상"]].map(function (o) {
             return '<label class="ck"><input type="radio" name="rbc" data-rbc="' + o[0] + '"' + (b.cnt === o[0] ? " checked" : "") + ">" + o[1] + "</label>";
@@ -2238,7 +2238,7 @@
             return '<option value="' + n + '"' + (b.n === n ? " selected" : "") + ">" + (n ? n : "전체") + "</option>";
           }).join("") + "</select></div>" +
       "</div>" +
-      '<div class="count"><div class="gap"><b>' + c.length + "문항 중 " + take + "문항</b><span>오답 " + cw + "</span><span>별표 " + cs + "</span><span>겹침 " + both + "</span></div>" +
+      '<div class="count"><div class="gap"><b>' + c.length + "문항 중 " + take + "문항</b><span>오답 " + cw + "</span><span>★ " + cs + "</span><span>겹침 " + both + "</span></div>" +
         '<span class="acts"><button class="btn" data-act="rbview"' + (take ? "" : " disabled") + '>문항만 보기</button><button class="btn primary" data-act="rbrun"' + (take ? "" : " disabled") + ">풀기</button></span></div>" +
       '<div class="ov-acts"><button class="btn" data-act="review" data-keep="1">복습으로</button></div>');
   }
@@ -2445,7 +2445,7 @@
     setStar([key], on);
     Array.prototype.forEach.call(document.querySelectorAll('[data-act="star"][data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]'), function (b) {
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
-      b.textContent = b.classList.contains("qstar") ? (on ? "★ 별표" : "☆ 별표") : (on ? "★" : "☆");
+      b.textContent = on ? "★" : "☆";
     });
   }
   function goSubject(sid) {

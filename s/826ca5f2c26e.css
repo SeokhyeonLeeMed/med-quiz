@@ -548,7 +548,7 @@ table.sub td { border: 0; padding: 3px 18px 3px 0; background: transparent; }
 .ov-acts .wide-btn { min-width: 110px; }
 .qh-l { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; min-width: 0; }
 .qh-r { display: flex; gap: 14px; font-variant-numeric: tabular-nums; }
-.qstar { float: right; margin: -8px -10px 8px 12px; border: 1px solid var(--line); background: var(--surface); border-radius: 2px; padding: 1px 8px; font-family: var(--font); font-size: 12.5px; color: var(--ink-3); }
+.qstar { float: right; margin: -8px -10px 8px 12px; border: 1px solid var(--line); background: var(--surface); border-radius: 2px; padding: 0 7px; font-family: var(--font); font-size: 16px; line-height: 1.5; color: var(--ink-3); }
 .qstar:hover { color: var(--star); }
 .qstar.on { color: var(--star); border-color: color-mix(in srgb, var(--star) 50%, var(--line)); }
 .qnav .keys span + span { margin-left: 12px; }
