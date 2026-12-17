@@ -1196,10 +1196,12 @@
     const done = prac.filter(function (q) { return (V.att[q.id] || []).length; }).length;
     let sc = 0, tot = 0;
     lq.concat(eq).forEach(function (q) { const a = V.att[q.id]; if (a && a.length) { sc += a[a.length - 1].score; tot += a[a.length - 1].total; } });
-    const lecDocs = dl.filter(function (d) { return d.kind === "lecture"; });
-    const avgRd = lecDocs.length ? lecDocs.reduce(function (n, d) { return n + (rdOf(d.id).passes || 0); }, 0) / lecDocs.length : null;
     const lastTs = V.h.filter(function (a) { return subjectOf(a.quizId) === sid; }).reduce(function (m, a) { return Math.max(m, a.ts); }, 0);
     const fin = ranges.filter(function (r) { return r.key !== "mid"; })[0];
+    const lecDocs = dl.filter(function (d) { return d.kind === "lecture"; });
+    const rdIn = function (r) { return lecDocs.filter(function (d) { const w = weekNum(d); return !r || (w >= r.from && w <= r.to); }); };
+    const finDocs = rdIn(fin), midDocs = mid ? rdIn(mid) : [];
+    const avgRd = finDocs.length ? finDocs.reduce(function (n, d) { return n + (rdOf(d.id).passes || 0); }, 0) / finDocs.length : null;
     const finSpan = fin ? weeksSpan(numbered.filter(function (g) { return weekNum(g) >= fin.from && weekNum(g) <= fin.to; }).map(weekNum)) : "";
     let html = '<div class="shead"><div><h1>' + esc(subj.name) + '</h1><div class="gap">' +
         "<span>" + esc(subj.grade + " " + subj.term) + "</span>" +
@@ -1208,12 +1210,16 @@
       '<div class="stat">' +
         (prac.length ? "<div><b>" + done + " / " + prac.length + "</b>푼 연습 세트</div>" : "") +
         '<div title="세트마다 가장 최근 응시를 문항 수만큼 반영"><b>' + (tot ? Math.round(sc / tot * 100) + "%" : "-") + "</b>정답률</div>" +
-        (avgRd !== null ? "<div><b>" + avgRd.toFixed(1) + "</b>평균 회독</div>" : "") + "</div></div>";
+        (avgRd !== null ? '<div' + (fin ? ' title="' + esc(rangeName(fin)) + ' 강의록만 셈"' : "") + '><b data-avgrd="' +
+          esc(finDocs.map(function (d) { return d.id; }).join(",")) + '">' + avgRd.toFixed(1) + "</b>평균 회독</div>" : "") + "</div></div>";
 
     if (mainG.length) html += '<div class="hd"><h2>주 차별</h2></div>' + weekTable(V, mainG);
     if (midG.length) {
       html += '<details class="fold" id="foldMid"' + (load("mq_fold_mid", false) ? " open" : "") + ">" +
-        "<summary><b>" + esc(rangeName(mid)) + '</b><span class="hint">' + weeksSpan(midG.map(weekNum)) + "</span></summary>" + weekTable(V, midG) + "</details>";
+        "<summary><b>" + esc(rangeName(mid)) + '</b><span class="hint">' + weeksSpan(midG.map(weekNum)) + "</span>" +
+        (midDocs.length ? '<span class="hint">평균 회독 <b data-avgrd="' + esc(midDocs.map(function (d) { return d.id; }).join(",")) + '">' +
+          (midDocs.reduce(function (n, d) { return n + (rdOf(d.id).passes || 0); }, 0) / midDocs.length).toFixed(1) + "</b></span>" : "") +
+        "</summary>" + weekTable(V, midG) + "</details>";
     }
 
     const rows = [];
@@ -1248,6 +1254,13 @@
     }
     if (!mainG.length && !midG.length && !rows.length && !eq.length) html += '<p class="empty">아직 문항이 없습니다.</p>';
     return html;
+  }
+
+  function rdStats() {
+    Array.prototype.forEach.call(app.querySelectorAll("[data-avgrd]"), function (el) {
+      const ids = String(el.dataset.avgrd || "").split(",").filter(Boolean);
+      if (ids.length) el.textContent = (ids.reduce(function (n, id) { return n + (rdOf(id).passes || 0); }, 0) / ids.length).toFixed(1);
+    });
   }
 
   let page = "home";
@@ -2509,6 +2522,7 @@
       const n = rdPass(id, +b.dataset.v);
       Array.prototype.forEach.call(app.querySelectorAll('[data-rd="' + id + '"]'), function (el) { el.textContent = n; });
       Array.prototype.forEach.call(app.querySelectorAll('[data-rdd="' + id + '"]'), function (el) { el.textContent = n ? fmtDay(Date.now()) : ""; });
+      rdStats();
       return;
     }
     if (act === "start") renderOverview(id);

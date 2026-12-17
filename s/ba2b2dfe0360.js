@@ -398,6 +398,9 @@
 .au-msg{min-height:20px;font-size:13px;color:var(--bad)}
 .au-msg.ok{color:var(--ok)}
 .au-link{border:0;background:none;color:var(--accent);padding:0;font-size:13px;text-decoration:underline}
+.au-back{display:inline-flex;align-items:center;gap:1px;border:0;background:none;padding:0;margin:0 0 12px -4px;color:var(--ink-2);font-size:13px;cursor:pointer}
+.au-back svg{width:16px;height:16px}
+.au-back:hover{color:var(--ink)}
 .au-meta{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin:6px 0 14px}
 .au-meta dt{color:var(--ink-3)}.au-meta dd{margin:0}
 .au-sec{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
@@ -434,6 +437,8 @@
     overlay(); ov.querySelector(".au-in").innerHTML = html; ov.hidden = false; const f = ov.querySelector("input"); if (f) f.focus(); return ov.querySelector(".au-in");
   }
   function close() { if (gateOn()) return login(); if (ov) ov.hidden = true; }
+  const BACK = '<button type="button" class="au-back" data-go="login"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>로그인으로</button>';
+  function wireBack(box) { const b = box.querySelector(".au-back"); if (b) b.onclick = function () { login(); }; }
   function gate(prof, note) {
     ensureCss();
     if (!gateEl) {
@@ -509,15 +514,15 @@
 
   function signup() {
     const state = { p: lastProv() };
-    const box = show("<h2>회원 가입</h2>" + provSeg(state.p) +
+    const box = show(BACK + "<h2>회원 가입</h2>" + provSeg(state.p) +
       '<form class="au-f"><label>아이디 <span class="hint">영문 소문자, 숫자 3~20자</span><input name="id" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>' +
       '<label>이름<input name="name" autocomplete="name" required maxlength="30"></label>' +
       '<label>비밀번호 <span class="hint">8자 이상</span><input name="pw" type="password" autocomplete="new-password" required></label>' +
       '<label>비밀번호 확인<input name="pw2" type="password" autocomplete="new-password" required></label>' +
-      '<div class="au-msg"></div><div class="row"><button type="button" class="au-link" data-go="login">로그인으로</button><button class="au-btn pri" type="submit">가입</button></div>' +
+      '<div class="au-msg"></div><button class="au-btn pri" type="submit">가입</button>' +
       '<p class="au-note">가입한 뒤 관리자가 승인하면 이용할 수 있습니다. <button type="button" class="au-link" data-go="sec">비밀번호 보호 방식</button></p></form>');
     wireSeg(box, state);
-    box.querySelector("[data-go=login]").onclick = function () { login(); };
+    wireBack(box);
     box.querySelector("[data-go=sec]").onclick = security;
     box.querySelector("form").onsubmit = async function (e) {
       e.preventDefault();
@@ -539,16 +544,15 @@
   }
 
   function helpForm(kind) {
-    const box = show("<h2>" + (kind === "pw" ? "비밀번호 찾기" : "아이디 찾기") + "</h2>" +
+    const box = show(BACK + "<h2>" + (kind === "pw" ? "비밀번호 찾기" : "아이디 찾기") + "</h2>" +
       '<form class="au-f">' +
       (kind === "pw" ? '<input name="id" placeholder="아이디" aria-label="아이디" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="20">' : "") +
       '<input name="name" placeholder="이름" aria-label="이름" autocomplete="name" required maxlength="30">' +
       '<input name="contact" placeholder="연락받을 곳 (카카오톡 아이디 등)" aria-label="연락받을 곳" required maxlength="80">' +
       '<div class="au-msg"></div><button class="au-btn pri" type="submit">요청 보내기</button></form>' +
       '<p class="au-note">' + (kind === "pw" ? "관리자가 재설정 코드를 보내 드립니다." : "관리자가 아이디를 알려 드립니다.") + "</p>" +
-      '<div class="gate-links">' + (kind === "pw" ? '<button type="button" class="au-link pri" data-go="reset">코드를 받았어요</button>' : "<span></span>") +
-      '<button type="button" class="au-link" data-go="login">로그인으로</button></div>');
-    box.querySelector("[data-go=login]").onclick = function () { login(); };
+      (kind === "pw" ? '<div class="gate-links"><button type="button" class="au-link pri" data-go="reset">코드를 받았어요</button></div>' : ""));
+    wireBack(box);
     const rs = box.querySelector("[data-go=reset]"); if (rs) rs.onclick = resetForm;
     box.querySelector("form").onsubmit = async function (e) {
       e.preventDefault();
@@ -564,14 +568,13 @@
   function findId() { helpForm("id"); }
   function findPw() { helpForm("pw"); }
   function resetForm() {
-    const box = show("<h2>새 비밀번호 정하기</h2>" +
+    const box = show(BACK + "<h2>새 비밀번호 정하기</h2>" +
       '<form class="au-f"><input name="id" placeholder="아이디" aria-label="아이디" autocomplete="username" autocapitalize="none" spellcheck="false" required>' +
       '<input name="code" placeholder="재설정 코드" aria-label="재설정 코드" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>' +
       '<input name="pw" type="password" placeholder="새 비밀번호 (8자 이상)" aria-label="새 비밀번호" autocomplete="new-password" required>' +
       '<input name="pw2" type="password" placeholder="새 비밀번호 확인" aria-label="새 비밀번호 확인" autocomplete="new-password" required>' +
-      '<div class="au-msg"></div><button class="au-btn pri" type="submit">비밀번호 바꾸기</button></form>' +
-      '<div class="gate-links"><span></span><button type="button" class="au-link" data-go="login">로그인으로</button></div>');
-    box.querySelector("[data-go=login]").onclick = function () { login(); };
+      '<div class="au-msg"></div><button class="au-btn pri" type="submit">비밀번호 바꾸기</button></form>');
+    wireBack(box);
     box.querySelector("form").onsubmit = async function (e) {
       e.preventDefault();
       const f = e.target, msg = box.querySelector(".au-msg");
@@ -682,7 +685,7 @@
   }
 
   function security() {
-    const box = show("<h2>비밀번호 보호 방식</h2>" +
+    const box = show((gateOn() ? BACK : "") + "<h2>비밀번호 보호 방식</h2>" +
       '<ol class="au-steps">' +
       "<li>입력한 비밀번호는 HTTPS(TLS)로 암호화되어 <b>로그인 서버(Supabase 또는 Firebase)</b>로만 갑니다. 이 사이트와 관리자에게는 전달되지 않습니다.</li>" +
       "<li>로그인 서버는 비밀번호 원문을 저장하지 않습니다. 계정마다 다른 임의의 값(<b>salt</b>)을 붙여 <b>일방향 해시</b>(Supabase: bcrypt, Firebase: scrypt)로 바꾼 값만 저장합니다.</li>" +
@@ -692,6 +695,7 @@
       '<div class="au-sec"><b>직접 확인해 보기</b><p class="sub" style="margin:4px 0 8px">아무 글자나 넣어 보세요. 이 브라우저 안에서만 계산하며 어디에도 보내지 않습니다(설명용 예시로, 실제 서버의 계산 방식이나 값과는 다릅니다).</p>' +
       '<div class="au-f"><label>예시 비밀번호<input name="demo" type="text" autocomplete="off" placeholder="예: apple123"></label></div>' +
       '<div class="au-demo" style="margin-top:8px"></div></div>');
+    wireBack(box);
     const inp = box.querySelector("[name=demo]"), out = box.querySelector(".au-demo");
     const hex = (u) => Array.from(u).map((b) => b.toString(16).padStart(2, "0")).join("");
     async function run() {
