@@ -439,6 +439,8 @@
   }
   function isComboQ(q) { return !!comboInfo(q); }
   function makeVariant(q, rnd) {
+    const pv = poolVariant(q, rnd);
+    if (pv) return pv;
     const info = q.sx ? comboInfo(q) : null;
     if (!info) return null;
     const L = info.L, N = L.length, stem = info.stem, stm = info.stm;
@@ -466,10 +468,28 @@
       sx: ns.map(function (x) { const o = sxBy[x.old]; return [x.l, o[1], o[2], o[3], o[4]]; })
     };
   }
+  function poolVariant(q, rnd) {
+    if (!q.xo || !q.xo.length || qType(q) !== "mc" || q.keep || q.sx) return null;
+    const wrong = q.o.filter(function (_, i) { return i !== q.a; }).concat(q.xo.map(function (x) { return x[0]; }));
+    return { pool: 1, o: [q.o[q.a]].concat(shuffle(wrong, rnd).slice(0, q.o.length - 1)), a: 0 };
+  }
+  function applyVariant(q, v) {
+    if (!v) return q;
+    if (v.pool) {
+      const eOf = function (t) {
+        const i = q.o.indexOf(t);
+        if (i >= 0) return q.e[i];
+        const x = (q.xo || []).find(function (y) { return y[0] === t; });
+        return x ? [x[1], x[2], x[3]] : ["이 선지는 그 뒤에 고쳐져 해설을 보일 수 없습니다.", null, null];
+      };
+      return Object.assign({}, q, { o: v.o, a: v.a, e: v.o.map(eOf) });
+    }
+    return Object.assign({}, q, { q: v.q, o: v.o, a: v.a, sx: v.sx });
+  }
   function qv(key, holder) {
     const r = qByKey(key);
     const v = r && holder && holder.variants && holder.variants[key];
-    return v ?{ quiz: r.quiz, q: Object.assign({}, r.q, { q: v.q, o: v.o, a: v.a, sx: v.sx }), idx: r.idx } : r;
+    return v ? { quiz: r.quiz, q: applyVariant(r.q, v), idx: r.idx } : r;
   }
   function orderFor(r, k, n) {
     return isExam(r.quiz) || isComboQ(r.q) || qType(r.q) === "pick" || r.q.keep ? range(n) : (settings.shuffleOpts ? shuffle(range(n)) : fixedOrder(k, n));
@@ -2712,7 +2732,7 @@
     subject: function (id) { return SUBJ[id]; },
     doc: function (id) { return DOCS[id]; },
     settings: function () { return settings; },
-    refInfo: refInfo, isComboQ: isComboQ, makeVariant: makeVariant, shuffle: shuffle, range: range,
+    refInfo: refInfo, isComboQ: isComboQ, makeVariant: makeVariant, applyVariant: applyVariant, shuffle: shuffle, range: range,
     fixedOrder: fixedOrder, imgURL: imgURL, stemOf: stemOf, bogiOf: bogiOf,
     lectureQuizzes: lectureQuizzes, isExam: isExam, mixQuizzes: mixQuizzes, quizMeta: quizMeta, qByKey: qByKey
   };

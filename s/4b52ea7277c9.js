@@ -43,7 +43,8 @@
       } else if (q0.t === "pick" || q0.t === "self" || q0.keep) {
         order = X.range(q0.o.length);
       } else {
-        order = S.shuffleOpts ? X.shuffle(X.range(q0.o.length), rnd) : X.fixedOrder(qz.id + "#" + i, q0.o.length);
+        if (S.shuffleOpts && q0.xo) q = X.applyVariant(q0, X.makeVariant(q0, rnd));
+        order = S.shuffleOpts ? X.shuffle(X.range(q.o.length), rnd) : X.fixedOrder(qz.id + "#" + i, q0.o.length);
       }
       if (q0.t === "pick") return { n: k + 1, lab: String(k + 1), qz: qz, q: q, order: order, ans: -1, ansSet: q.a, ansText: q.a.map((x) => PICKLAB[x].charAt(0)).join(",") };
       if (q0.t === "self") return { n: k + 1, lab: String(k + 1), qz: qz, q: q, order: order, ans: -1, ansSet: [], ansText: "서술" };
