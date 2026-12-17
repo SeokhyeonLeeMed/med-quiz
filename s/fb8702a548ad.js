@@ -161,6 +161,10 @@
   const NL = String.fromCharCode(10);
   function stemOf(t) { const k = t.indexOf(NL); return k < 0 ? t : t.slice(0, k); }
   function bogiOf(t) { const k = t.indexOf(NL); return k < 0 ? "" : t.slice(k + 1); }
+  function figMark(lines) {
+    for (let i = 0; i < lines.length; i++) { const t = lines[i].trim(); if (t === "[그림]" || t === "[표]") return i; }
+    return -1;
+  }
   function shuffle(a, rnd) {
     a = a.slice();
     rnd = rnd || Math.random;
@@ -218,6 +222,19 @@
   function isRev(id) { return id.indexOf("REV:") === 0; }
   const SRC_TAG = /^〔([^〕]*)〕\s*/;
   function qStem(q) { return String(q.q || "").replace(SRC_TAG, ""); }
+  function figsHTML(q, cap) {
+    if (!q.figs || !q.figs.length) return "";
+    return '<div class="figs">' + q.figs.map(function (src) {
+      return '<button type="button" class="thumb figimg" data-src="' + esc(src) + '" data-cap="' + esc(cap) + '" title="크게 보기">' +
+        '<img data-img="' + esc(src) + '" alt="' + esc(cap) + '"></button>';
+    }).join("") + "</div>";
+  }
+  function plainStemHTML(q, numHTML, cap) {
+    const st = qStem(q), rest = bogiOf(st) ? bogiOf(st).split(NL) : [], mk = figMark(rest);
+    const pre = (mk < 0 ? rest : rest.slice(0, mk)).join(NL).trim(), post = mk < 0 ? "" : rest.slice(mk + 1).join(NL).trim();
+    return '<p class="qtext">' + numHTML + fmt(stemOf(st)) + "</p>" + (pre ? '<div class="bogi">' + fmt(pre) + "</div>" : "") +
+      figsHTML(q, cap) + (post ? '<div class="bogi">' + fmt(post) + "</div>" : "");
+  }
   function examShort(qz) {
     const t = String(qz.title || "").replace(/ \(Claude 보완\)$/, "");
     let m = t.match(/^(\d{4})학년도\s*\d학기\s*(중간|기말)고사\s*(.*)$/);
@@ -313,7 +330,7 @@
     return {
       src: "img/" + sid + "/" + lec + "/p" + pp + ".jpg",
       label: (qz ? (exam ? "시험지" : (qz.label || qz.week)) : rn || lec) + " p." + page,
-      long: (sid !== quiz.subjectId ? subjName + " " : "") + (qz ? (exam ? "기출 " : qz.week + " ") + qz.title : rn || lec) + " " + page + "쪽"
+      long: (sid !== quiz.subjectId ? subjName + " " : "") + (qz ? (exam ? "기출 " + qz.title : qz.week + " " + String(qz.title).replace(/ \d+회$/, "")) : rn || lec) + " " + page + "쪽"
     };
   }
   function thumbHTML(ref, cap) {
@@ -1431,11 +1448,7 @@
 
     if (exam) html += examStemHTML(r, esc(String(r.q.label || r.q.n)));
     if (exam && q.notes && q.notes.length) html += '<div class="xnote">' + q.notes.map(function (n) { return "<div>" + fmt(n) + "</div>"; }).join("") + "</div>";
-    if (!exam) html += '<p class="qtext"><span class="qn">' + num + ".</span> " + fmt(stemOf(qStem(q))) + "</p>" + (bogiOf(qStem(q)) ? '<div class="bogi">' + fmt(bogiOf(qStem(q))) + "</div>" : "");
-    if (!exam && q.figs && q.figs.length) html += '<div class="figs">' + q.figs.map(function (src) {
-      return '<button type="button" class="thumb figimg" data-src="' + esc(src) + '" data-cap="' + esc(num + "번 그림") + '" title="크게 보기">' +
-        '<img data-img="' + esc(src) + '" alt="' + esc(num + "번 그림") + '"></button>';
-    }).join("") + "</div>";
+    if (!exam) html += plainStemHTML(q, '<span class="qn">' + num + ".</span> ", num + "번 그림");
 
     if (q.o.length) {
       const set = answerSet(q);
@@ -2016,7 +2029,7 @@
   function qDetailHTML(key) {
     const r = qByKey(key), q = r.q, order = range(q.o.length), t = qType(q);
     let h = isExam(r.quiz) ? examStemHTML(r, esc(String(q.label || q.n)))
-      : '<p class="qtext">' + fmt(stemOf(qStem(q))) + "</p>" + (bogiOf(qStem(q)) ? '<div class="bogi">' + fmt(bogiOf(qStem(q))) + "</div>" : "");
+      : plainStemHTML(q, "", "그림");
     if (q.o.length && t !== "self") {
       const set = answerSet(q);
       h += '<div class="opts">' + order.map(function (o, di) {

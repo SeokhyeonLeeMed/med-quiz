@@ -389,14 +389,20 @@
   }
   function numHang(lab) { return Math.max(15.6, Math.ceil((textWidth([R(lab + ".", { b: 1 })], 9.5) + 3) * 20) / 20); }
 
-  function examQuestion(it) {
+  function examQuestion(it, figs) {
     const q = it.q;
     const lines = String(q.q).split("\n");
-    const stem = lines[0], bogi = lines.slice(1).filter((l) => l.trim());
+    const stem = lines[0], rest = lines.slice(1);
+    let mk = -1;
+    rest.forEach((l, i) => { const t = l.trim(); if (mk < 0 && (t === "[그림]" || t === "[표]")) mk = i; });
+    const pre = (mk < 0 ? rest : rest.slice(0, mk)).filter((l) => l.trim()), post = mk < 0 ? [] : rest.slice(mk + 1).filter((l) => l.trim());
     const hg = numHang(it.lab), out = [];
-    out.push(P({ sz: 9.5, il: hg, hg: hg, af: bogi.length ? 0 : 12 }, [R(it.lab + ".", { b: 1 }), TAB].concat(runs(stem))));
-    if (bogi.length) out.push(bogiBox(bogi, COL_W));
-    return out.concat(optionParas(it, bogi.length ? 3 : 0));
+    figs = figs || [];
+    out.push(P({ sz: 9.5, il: hg, hg: hg, af: pre.length || post.length ? 0 : 12 }, [R(it.lab + ".", { b: 1 }), TAB].concat(runs(stem))));
+    if (pre.length) out.push(bogiBox(pre, COL_W));
+    figs.forEach((f) => out.push(f));
+    if (post.length) out.push(bogiBox(post, COL_W));
+    return out.concat(optionParas(it, pre.length || post.length ? 3 : 0));
   }
 
   function examStemParts(q) {
@@ -726,9 +732,8 @@
       const units = [];
       for (const it of items) {
         if (it.exam) { units.push(await examQuestionX(it)); continue; }
-        const u = examQuestion(it);
-        if (it.q.figs && it.q.figs.length) u.splice(1, 0, ...(await figItems(it.q, COL_W - numHang(it.lab), numHang(it.lab))));
-        units.push(u);
+        const figs = it.q.figs && it.q.figs.length ? await figItems(it.q, COL_W - numHang(it.lab), numHang(it.lab)) : [];
+        units.push(examQuestion(it, figs));
       }
       const L = layoutExam(units, examTitle(m));
       return { kind: kind, qz: m, meta: m, code: code, L: L, html: examPagesHTML(L, m, code), nPages: L.pages.length };
