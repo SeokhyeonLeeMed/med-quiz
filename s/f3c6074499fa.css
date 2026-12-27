@@ -507,7 +507,6 @@ table.t .num { text-align: right; font-variant-numeric: tabular-nums; }
 .wk .rd b { min-width: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .wk .rdc .n { display: block; margin-top: 3px; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
 .wk .rdc .n:empty { display: none; }
-.rng td.rn { width: 230px; font-weight: 700; color: var(--ink-2); padding-top: 14px; }
 .rng td.rn .hint { font-weight: 400; margin-left: 4px; }
 .lec { display: block; width: calc(100% + 16px); text-align: left; padding: 4px 8px; margin: 0 -8px; border: 1px solid transparent; border-radius: 2px; background: none; color: inherit; font: inherit; }
 button.lec:hover { border-color: var(--line); }
@@ -712,7 +711,7 @@ body.gated .topbar, body.gated #app { display: none; }
   .wk td.lc { width: auto; flex: 1 0 calc(100% - 30px); min-width: 0; margin-bottom: 2px; }
   .cols.nn tr { padding-left: 0; } .cols.nn td.lc { flex-basis: 100%; } .shell .cols td.c-ph .tiles, .shell .wk.many .tiles { min-width: 0; }
   .shell .cols td.c-ex { display: block; flex: 0 0 214px; width: auto; } .shell .cols td.c-ex .tiles { display: flex; min-width: 0; }
-  .shell .lbu td.c-ph { display: block; flex: 0 0 calc((100% - 18px) / 4); width: auto; } .shell .lbu td.c-ph .tiles { display: flex; } .shell .lbu .tile { width: 100%; padding: 5px 6px 4px; }
+  .shell .lbu td.c-ph { display: block; flex: 0 0 calc((100% - 18px) / 4); width: auto; } .shell .lbu td.c-ph .tiles { display: flex; } .shell .lbu td.c-ph .tile { width: 100%; } .shell .lbu .tile { width: calc((100% - 18px) / 4); padding: 5px 6px 4px; }
   .wk td.rdc { display: flex; align-items: center; gap: 8px; flex: 1 0 100%; width: auto; padding: 0 0 4px; text-align: left; }
   .wk .rdc .ml { display: inline; font-size: 12.5px; color: var(--ink-3); }
   .wk .rdc .n { display: inline; margin: 0; }
@@ -721,9 +720,6 @@ body.gated .topbar, body.gated #app { display: none; }
   .tile { width: 104px; }
   .tile .dlab { display: none; }
   .tile .mlab { display: inline; }
-  .rng td.rn { width: 104px; font-size: 12.5px; }
-  .rng td.rn .hint { display: block; margin: 0; }
-  .rng td { padding: 10px 6px; }
   .ovstat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ovstat > div:nth-child(2) { border-right: 0; }
   .ovstat > div:nth-child(-n+2) { border-bottom: 1px solid var(--line-2); }
@@ -747,15 +743,15 @@ body.gated .topbar, body.gated #app { display: none; }
   .ov-acts .btn.primary { flex: 1 0 100%; order: 9; height: 42px; }
 }
 .beta { display: inline-block; font-size: 11.5px; font-weight: 400; line-height: 1.45; color: var(--accent); border: 1px solid var(--accent); padding: 0 5px; border-radius: 2px; vertical-align: 3px; margin-left: 6px; }
+.tile .beta, .panel .beta, .it .beta { font-size: 10.5px; padding: 0 3px; margin-left: 2px; vertical-align: 0; white-space: nowrap; }
 .side .beta { font-size: 10.5px; padding: 0 4px; margin-left: auto; vertical-align: 0; }
 .lbnote { font-size: 13px; color: var(--ink-2); margin: 12px 0 0; }
 main.lbw { max-width: 1320px; }
 .cols td.tc { width: 250px; } .cols td.c-ph { width: 132px; } .cols td.c-ph .tiles { min-width: 112px; } .cols td.tc:last-child { width: auto; }
-.cols .panel .f > span:first-child { overflow-wrap: anywhere; } .cols .panel .f .hint { margin: 0; }
+.cols .panel .f { grid-template-columns: minmax(0, 1fr) auto 52px; gap: 2px 8px; } .cols .panel .f > span:first-child { grid-column: 1 / -1; overflow-wrap: anywhere; } .cols .panel .f .hint { margin: 0; }
 .wk.many .tiles { min-width: 112px; } .adm table.aw td.ic { width: calc(75% / var(--n, 3)); }
 @media (min-width: 761px) and (max-width: 1100px) { .shell .wk .tiles { min-width: 84px; } .shell .wk .tile { width: 84px; } .shell .cols td.tc { width: auto; } .shell .cols td.c-ph { width: 104px; } .shell .cols td.c-ph .tiles { min-width: 84px; } .shell .lbu td.lc { width: auto; } .shell .wk td, .shell .wk th { padding-left: 7px; padding-right: 7px; } }
 .lbu td.lc { width: 210px; }
-.lbu .pf { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
 .lbcnt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .lbcnt input { width: 72px; margin-left: 6px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); color: var(--ink); font: inherit; }
 .lbfig { position: relative; overflow: auto; max-height: 76vh; border: 1px solid var(--line); background: #fff; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain; }
