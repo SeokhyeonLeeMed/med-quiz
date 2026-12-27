@@ -419,9 +419,6 @@ table.hist th { color: var(--ink-2); font-weight: 700; font-size: 12.5px; backgr
   .ph-i img { max-height: 150px; }
   .ph-t { font-size: 13px; }
   .ph-t > span { font-size: 12px; }
-  .kj .tiles { gap: 4px; }
-  .kj .tile { width: 72px; padding: 5px 4px 4px; }
-  .kj .tile .l { white-space: nowrap; letter-spacing: -.02em; }
   .ph-nums { flex-wrap: nowrap; overflow-x: auto; }
   .ph-nums button { flex: none; min-width: 38px; height: 36px; }
   .ph-code input { height: 36px; font-size: 16px; }
@@ -713,6 +710,9 @@ body.gated .topbar, body.gated #app { display: none; }
   table.wk td { border: 0; padding: 0; }
   .wk td.w { width: 24px; margin-left: -30px; padding: 4px 0 0; }
   .wk td.lc { width: auto; flex: 1 0 calc(100% - 30px); min-width: 0; margin-bottom: 2px; }
+  .cols.nn tr { padding-left: 0; } .cols.nn td.lc { flex-basis: 100%; } .shell .cols td.c-ph .tiles, .shell .wk.many .tiles { min-width: 0; }
+  .shell .cols td.c-ex { display: block; flex: 0 0 214px; width: auto; } .shell .cols td.c-ex .tiles { display: flex; min-width: 0; }
+  .shell .lbu td.c-ph { display: block; flex: 0 0 calc((100% - 18px) / 4); width: auto; } .shell .lbu td.c-ph .tiles { display: flex; } .shell .lbu .tile { width: 100%; padding: 5px 6px 4px; }
   .wk td.rdc { display: flex; align-items: center; gap: 8px; flex: 1 0 100%; width: auto; padding: 0 0 4px; text-align: left; }
   .wk .rdc .ml { display: inline; font-size: 12.5px; color: var(--ink-3); }
   .wk .rdc .n { display: inline; margin: 0; }
@@ -750,6 +750,10 @@ body.gated .topbar, body.gated #app { display: none; }
 .side .beta { font-size: 10.5px; padding: 0 4px; margin-left: auto; vertical-align: 0; }
 .lbnote { font-size: 13px; color: var(--ink-2); margin: 12px 0 0; }
 main.lbw { max-width: 1320px; }
+.cols td.tc { width: 250px; } .cols td.c-ph { width: 132px; } .cols td.c-ph .tiles { min-width: 112px; } .cols td.tc:last-child { width: auto; }
+.cols .panel .f > span:first-child { overflow-wrap: anywhere; } .cols .panel .f .hint { margin: 0; }
+.wk.many .tiles { min-width: 112px; } .adm table.aw td.ic { width: calc(75% / var(--n, 3)); }
+@media (min-width: 761px) and (max-width: 1100px) { .shell .wk .tiles { min-width: 84px; } .shell .wk .tile { width: 84px; } .shell .cols td.tc { width: auto; } .shell .cols td.c-ph { width: 104px; } .shell .cols td.c-ph .tiles { min-width: 84px; } .shell .lbu td.lc { width: auto; } .shell .wk td, .shell .wk th { padding-left: 7px; padding-right: 7px; } }
 .lbu td.lc { width: 210px; }
 .lbu .pf { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
 .lbcnt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
@@ -1043,8 +1047,7 @@ table.vis .hint{display:block}
 .it .hint { margin: 0; font-size: 12px; } .it.off .nm { color: var(--ink-3); }
 .ac { display: inline-flex; gap: 9px; white-space: nowrap; } .ac .lnk, .lnk.add, .edq td.acts .lnk { font-size: 12.5px; }
 .it .ac .lnk { color: var(--ink-2); } .it .ac .lnk:hover { color: var(--accent); }
-.aw td.lc .ac { margin-top: 5px; } .rng td.rn .ac { display: flex; margin-top: 4px; font-weight: 400; }
-.adm table.aw2 td { vertical-align: top; } .ic2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.aw td.lc .ac { margin-top: 5px; }
 .adm table.aw td.lc { width: 25%; } .aw td.ic { width: 24%; } .lnk.add { margin-top: 3px; }
 .adm .hd .lnk { margin-left: 12px; } .adm td.acts .lnk + .lnk { margin-left: 10px; }
 tr.drop-on { background: var(--accent-soft); outline: 1.5px dashed var(--accent); outline-offset: -2px; }
@@ -1053,7 +1056,7 @@ tr.drop-on { background: var(--accent-soft); outline: 1.5px dashed var(--accent)
 .ordl .oi { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; font-size: 13.5px; color: var(--ink); } .ordl .oi input { flex: 1; min-width: 0; } .ordl .btn { padding: 2px 8px; font-size: 11px; }
 .ords { margin-bottom: 14px; } .impf { margin: 0 0 14px; } .edbox .drop { margin-top: 12px; } .adm .hd .lnk { align-self: center; line-height: 1.6; } .adm .hd .lnk.add { margin-top: 0; } .edq .tag + .tag { margin-left: 5px; } .imp .bad { color: var(--bad); } .imp td { font-size: 13px; }
 @media (max-width: 760px) {
-  .aw td.ic { width: 100%; flex: 1 0 100%; } .aw td.ic:empty { display: none; } .ic2 { grid-template-columns: minmax(0, 1fr); }
+  .aw td.ic { width: 100%; flex: 1 0 100%; } .aw td.ic:empty { display: none; }
   .aw td.lc { flex: 1 0 calc(100% - 30px) !important; } .aw td.ic .it { padding: 5px 0; } .ac { gap: 14px; }
   .edpk { flex-wrap: wrap; } .edpk .ed-msg { flex: 1 0 100%; }
 }

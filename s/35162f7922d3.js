@@ -323,6 +323,8 @@
       if (!n) return "";
       return A().tile(V, qid(sid, scope, mode), MODES[mode], "", countOf(mode, n, o), full + " " + MODES[mode]);
     };
+    const cols = ["learn", "ind", "loc", "dd"].filter(function (m) { return L.units.some(function (u) { return poolKeys(sid, u.key, m).length; }); });
+    const cells = function (scope, full, skip) { return cols.map(function (m) { return '<td class="tc c-ph"><div class="tiles">' + (skip && skip[m] ? "" : tile(scope, m, full)) + "</div></td>"; }).join(""); };
     let h = '<div class="shead"><div><h1>' + esc(subj.name) + ' <span class="beta">베타</span></h1><div class="gap">' +
         "<span>" + esc(subj.grade + " " + subj.term) + "</span><span>" + (kinds.slide ? "표본 " : "그림 ") + L.figs.length + "장</span>" +
         (lastTs ? "<span>마지막 풀이 " + A().fmtDay(lastTs) + "</span>" : "") + "</div></div>" +
@@ -332,16 +334,17 @@
       '<p class="lbnote">' + (kinds.slide
         ? "학습에서 표본을 익힌 뒤, 실습 시험처럼 표본 사진을 보고 표본 이름과 표시한 구조를 씁니다. 틀린 문항과 학습에서 몰랐던 구조는 복습(오답·★)에 모입니다."
         : "학습에서 그림을 익힌 뒤 indication, 위치 찾기, 땡시로 확인합니다. indication과 위치 찾기는 공개 교과서 그림, 땡시는 카데바 사진입니다. 틀린 문항과 학습에서 몰랐던 구조는 복습(오답·★)에 모입니다.") + "</p>" +
-      '<div class="hd"><h2>단원별</h2></div><table class="t wk lbu"><thead><tr><th>단원</th><th>세트</th></tr></thead><tbody>';
+      '<div class="hd"><h2>단원별</h2></div><table class="t wk lbu cols"><thead><tr><th>번호</th><th>단원</th>' + cols.map(function (m) { return "<th>" + MODES[m] + "</th>"; }).join("") + "</tr></thead><tbody>";
+    let no = 0;
     L.units.forEach(function (u) {
       const fs = L.figs.filter(function (f) { return f.unit === u.key; });
       if (!fs.length) return;
       const n = fs.reduce(function (x, f) { return x + f.marks.length; }, 0);
-      h += '<tr><td class="lc"><b>' + esc(u.title) + '</b><div class="pf">' + (kinds.slide ? "표본 " : "그림 ") + fs.length + "장, 문항 " + n + "개</div></td>" +
-        '<td class="tc"><div class="tiles">' + tile(u.key, "learn", u.title) + tile(u.key, "ind", u.title) + tile(u.key, "loc", u.title) + tile(u.key, "dd", u.title) + "</div></td></tr>";
+      h += '<tr><td class="w">' + (++no) + '</td><td class="lc"><b>' + esc(u.title) + '</b><div class="pf">' + (kinds.slide ? "표본 " : "그림 ") + fs.length + "장, 문항 " + n + "개</div></td>" +
+        cells(u.key, u.title) + "</tr>";
     });
-    const all = tile("all", "dd", "전체") + tile("all", "loc", "전체");
-    if (all) h += '<tr><td class="lc"><b>전체</b><div class="pf">모든 단원에서 고릅니다</div></td><td class="tc"><div class="tiles">' + all + "</div></td></tr>";
+    const all = cells("all", "전체", { learn: 1, ind: 1 });
+    if (/data-act/.test(all)) h += '<tr><td class="w"></td><td class="lc"><b>전체</b><div class="pf">모든 단원에서 고릅니다</div></td>' + all + "</tr>";
     return h + "</tbody></table>";
   }
 
