@@ -1115,15 +1115,15 @@
     const subj = SUBJ[d.subjectId] ? SUBJ[d.subjectId].name + " " : "";
     const fname = d.file || (d.src ? String(d.src).split("/").pop() : "");
     const name = fname || koWeek(subj + d.week + " " + d.title.replace(/\s*:\s*/g, " - ").replace(/[\\/*?"<>|]/g, " ") + " (" + docKind(d).suffix + (d.label ? " " + d.label.replace(/[\\/*?"<>|:]/g, " ") : "") + ").pdf");
-    const label = btn.textContent;
-    btn.disabled = true; btn.textContent = "받는 중";
+    const lt = btn.querySelector(".r") || btn, label = lt.textContent;
+    btn.disabled = true; lt.textContent = "받는 중";
     const p = d.up ? edFileURL(d.up) : window.QUIZ_DOC ? window.QUIZ_DOC(d.id) : Promise.resolve(encodeURI(d.src));
     p.then(function (url) {
       const a = document.createElement("a");
       a.href = url; a.download = name; a.rel = "noopener";
       document.body.appendChild(a); a.click(); a.remove();
     }, function (e) { alert("파일을 받지 못했습니다: " + (e && e.message || e)); })
-      .then(function () { btn.disabled = false; btn.textContent = label; });
+      .then(function () { btn.disabled = false; lt.textContent = label; });
   }
 
   function examRank(qz) {
@@ -1219,8 +1219,10 @@
   }
 
   const openLec = {};
+  function docName(d) { return d.kind === "etc" && d.label ? d.label : docKind(d).name + (d.label ? " " + d.label : ""); }
+  function docTile(d) { return '<button type="button" class="tile" data-act="doc" data-id="' + esc(d.id) + '" title="' + esc(d.title) + ' 받기"><span class="l">' + esc(docName(d)) + '</span><span class="r no">' + (sizeTxt(d.kb) || "받기") + "</span></button>"; }
   function docLine(d) {
-    return '<div class="f"><span>' + esc(d.kind === "etc" && d.label ? d.label : docKind(d).name + (d.label ? " " + d.label : "")) + '</span><span class="n">' + (d.pages ? d.pages + "쪽" : "") + "</span>" +
+    return '<div class="f"><span>' + esc(docName(d)) + '</span><span class="n">' + (d.pages ? d.pages + "쪽" : "") + "</span>" +
       '<span class="n">' + sizeTxt(d.kb) + '</span><button type="button" class="btn sm" data-act="doc" data-id="' + esc(d.id) + '">받기</button></div>';
   }
   function rdCell(d) {
@@ -1273,24 +1275,29 @@
     const a = Math.min.apply(null, ws), b = Math.max.apply(null, ws);
     return (a === b ? a : a + "~" + b) + "주 차";
   }
-  function kjHTML(V, sid) {
-    const ks = examQuizzes(sid).filter(function (q) { return secOf(q) === "kj"; }).sort(function (a, b) { return a.ord - b.ord; });
-    if (!ks.length) return "";
-    return '<table class="t rng kj"><tbody>' + ks.filter(function (q) { return !q.base || q.base === q.id || !ks.some(function (x) { return x.id === q.base; }); }).map(function (q) {
-      return '<tr><td class="rn">' + esc(q.unit) + '</td><td><div class="tiles">' + ks.filter(function (x) { return x === q || x.base === q.id; }).map(function (x) {
-        return tile(V, x.id, x.lab || x.ver, "", liveQs(x).length, x.title);
-      }).join("") + (photoCount(q) ? '<button type="button" class="tile" data-act="photos" data-id="' + esc(q.id) + '" title="' + esc(q.title) + ' 사진"><span class="l">사진</span><span class="r no">' + photoCount(q) + "장</span></button>" : "") + "</div></td></tr>";
-    }).join("") + "</tbody></table>";
+  function examTable(V, sid, sec) {
+    const zs = quizzesOfSubject(sid).filter(function (q) { return secOf(q) === sec; }), ds = laySort(sid, docsOf(sid).filter(function (d) { return secOf(d, true) === sec; })), by = {}, rows = [];
+    if (sec === "kj") zs.sort(function (a, b) { return secRank(sec, a) - secRank(sec, b); });
+    zs.forEach(function (q) { const k = secKey(q); if (!by[k]) { by[k] = []; by[k].key = k; rows.push(by[k]); } by[k].push(q); });
+    rows.forEach(function (g) { g.head = secHead(g, g.key); });
+    rows.sort(function (a, b) { return secRank(sec, a.head) - secRank(sec, b.head); });
+    return docsHTML(ds.filter(function (d) { return !by[d.at]; })) + (rows.length ? '<table class="t rng' + (sec === "kj" ? " kj" : "") + '"><tbody>' + rows.map(function (g) {
+      const ph = sec === "kj" ? photoCount(g.head) : 0;
+      return '<tr><td class="rn">' + esc(secLabel(sec, g.head)) + '</td><td><div class="tiles">' + laySort(sid, g).map(function (q) { return tile(V, q.id, q.lab || q.ver || (sec === "kj" ? q.title : "기출"), "", liveQs(q).length, q.title); }).join("") +
+        (ph ? '<button type="button" class="tile" data-act="photos" data-id="' + esc(g.head.id) + '" title="' + esc(g.head.title) + ' 사진"><span class="l">사진</span><span class="r no">' + ph + "장</span></button>" : "") +
+        ds.filter(function (d) { return d.at === g.key; }).map(docTile).join("") + "</div></td></tr>";
+    }).join("") + "</tbody></table>" : "");
   }
   function docsHTML(l) {
     return l.length ? '<div class="wk docs">' + l.map(function (d) { return '<div class="f"><span>' + esc((d.week ? koWeek(d.week) + " " : "") + d.title) + "</span>" + docLine(d).replace(/^<div class="f">/, ""); }).join("") + "</div>" : "";
   }
   function customHTML(V, sid, sec) {
-    const at = function (doc) { return function (x) { return secOf(x, doc) === sec; }; }, zs = quizzesOfSubject(sid).filter(at(false)), rows = [], by = {};
+    const at = function (doc) { return function (x) { return secOf(x, doc) === sec; }; }, zs = quizzesOfSubject(sid).filter(at(false)), ds = laySort(sid, docsOf(sid).filter(at(true))), rows = [], by = {};
     zs.forEach(function (z) { const w = z.week || ""; if (!by[w]) { by[w] = []; rows.push(w); } by[w].push(z); });
     rows.sort(function (a, b) { return (weekNum({ week: a }) || 999) - (weekNum({ week: b }) || 999); });
-    return docsHTML(laySort(sid, docsOf(sid).filter(at(true)))) + (rows.length ? '<table class="t rng"><tbody>' + rows.map(function (w) {
-      return "<tr>" + (rows.length > 1 || w ? '<td class="rn">' + esc(koWeek(w)) + "</td>" : "") + '<td><div class="tiles">' + laySort(sid, by[w]).map(function (z) { return tile(V, z.id, z.lab || z.title, "", liveQs(z).length, z.title); }).join("") + "</div></td></tr>";
+    const inRow = function (d) { return !!d.week && !!by[d.week]; };
+    return docsHTML(ds.filter(function (d) { return !inRow(d); })) + (rows.length ? '<table class="t rng"><tbody>' + rows.map(function (w) {
+      return "<tr>" + (rows.length > 1 || w ? '<td class="rn">' + esc(koWeek(w)) + "</td>" : "") + '<td><div class="tiles">' + laySort(sid, by[w]).map(function (z) { return tile(V, z.id, z.lab || z.title, "", liveQs(z).length, z.title); }).join("") + ds.filter(function (d) { return inRow(d) && d.week === w; }).map(docTile).join("") + "</div></td></tr>";
     }).join("") + "</tbody></table>" : "");
   }
   function subjectHTML(V, subj) {
@@ -1359,24 +1366,16 @@
       const row = r ? rowOf(rangeName(r), "") : rowOf(w, "");
       laySort(sid, g).forEach(function (q) { row.tiles.push(tile(V, q.id, q.lab || topicOf(q.title), "", liveQs(q).length, q.week + " " + q.title)); });
     });
-    S.doc = docsHTML(laySort(sid, dl.filter(function (d) { return secOf(d, true) === "doc"; })));
+    const rd = laySort(sid, dl.filter(function (d) { return secOf(d, true) === "rng"; }));
+    rd.forEach(function (d) { if (!d.week) return; const w = koWeek(d.week), r = ranges.filter(function (x) { return w.indexOf(rangeName(x).split(" ")[0]) === 0; })[0]; rowOf(r ? rangeName(r) : w, "").tiles.push(docTile(d)); });
+    S.rng = docsHTML(rd.filter(function (d) { return !d.week; }));
     if (rows.length) {
-      S.rng = '<table class="t rng"><tbody>' + rows.map(function (r) {
+      S.rng += '<table class="t rng"><tbody>' + rows.map(function (r) {
         return '<tr><td class="rn">' + esc(r.label) + (r.span ? ' <span class="hint">' + r.span + "</span>" : "") + '</td><td><div class="tiles">' + r.tiles.join("") + "</div></td></tr>";
       }).join("") + "</tbody></table>";
     }
 
-    const ex = lq.concat(eq).filter(function (q) { return secOf(q) === "exam"; });
-    if (ex.length) {
-      const eg = [], byBase = {};
-      ex.forEach(function (qz) { const k = qz.base || qz.id; if (!byBase[k]) { byBase[k] = []; eg.push(byBase[k]); } byBase[k].push(qz); });
-      eg.sort(function (a, b) { return examRank(b[0]) - examRank(a[0]); });
-      S.exam = '<table class="t rng"><tbody>' + eg.map(function (g) {
-        return '<tr><td class="rn">' + esc(String(g[0].title).replace(/ \(Claude 보완\)$/, "")) + '</td><td><div class="tiles">' +
-          laySort(sid, g).map(function (q) { return tile(V, q.id, q.lab || q.ver || "기출", "", liveQs(q).length, q.title); }).join("") + "</div></td></tr>";
-      }).join("") + "</tbody></table>";
-    }
-    S.kj = kjHTML(V, sid);
+    S.exam = examTable(V, sid, "exam"); S.kj = examTable(V, sid, "kj"); S.doc = customHTML(V, sid, "doc");
     const secs = secList(sid).map(function (s) { const h = s.own ? customHTML(V, sid, s.id) : S[s.id]; return h ? (s.id === "wk" && !mainG.length ? "" : '<div class="hd"><h2>' + esc(s.name) + "</h2></div>") + h : ""; }).join("");
     if (label) return secs;
     html += secs;
@@ -2264,9 +2263,13 @@
   }
   function secOf(x, doc) {
     const s = x.sec, w = weekNum(x);
-    if (s && (s === "wk" ? w : s === "rng" || s === "exam" ? !doc : s === "doc" ? doc : (layOf(x.subjectId).cats || []).some(function (c) { return c.id === s; }))) return s;
+    if (s && (s === "wk" ? w : ED_SECS.some(function (b) { return b[0] === s; }) || (layOf(x.subjectId).cats || []).some(function (c) { return c.id === s; }))) return s;
     return doc ? (w ? "wk" : "doc") : x.kj ? "kj" : isExam(x) ? "exam" : w ? "wk" : "rng";
   }
+  function secKey(z) { return z.at || z.base || z.id; }
+  function secHead(l, k) { return l.filter(function (z) { return z.id === k; })[0] || l.filter(function (z) { return !z.at; })[0] || l[0]; }
+  function secLabel(sec, z) { return sec === "kj" && z.unit || String(z.title).replace(/ \(Claude 보완\)$/, ""); }
+  function secRank(sec, z) { return sec === "kj" ? (z.ord === undefined ? 1e6 : z.ord) : -examRank(z); }
   function laySort(sid, l) {
     const o = layOf(sid).ord; if (!o) return l;
     const n = function (x) { return o[x.id] === undefined ? 1e6 : o[x.id]; };
@@ -2316,13 +2319,13 @@
   function isOff(key) { const r = qByKey(key); return !!(r && r.quiz && r.quiz.off && r.quiz.off[r.idx]); }
 
   function edPick(o, d, keys) { keys.forEach(function (k) { if (d && d[k] !== undefined && d[k] !== null && d[k] !== "") o[k] = d[k]; }); }
-  function edUndash(o) { ["week", "part", "sec", "prof", "label", "note"].forEach(function (k) { if (o[k] === "-") o[k] = ""; }); }
-  const ED_META = ["title", "week", "prof", "note", "part", "sec", "lab", "col"];
+  function edUndash(o) { ["week", "part", "sec", "at", "prof", "label", "note"].forEach(function (k) { if (o[k] === "-") o[k] = ""; }); }
+  const ED_META = ["title", "week", "prof", "note", "part", "sec", "at", "lab", "col"];
   function edNewQuiz(id, d) {
     const s = ED.subj[d.subjectId];
     if (!s) return null;
     let off = null; (d.questions || []).forEach(function (q, k) { if (q.del) { off = off || {}; off[k] = 1; } });
-    return { off: off, part: d.part, sec: d.sec, col: d.col, id: id, grade: s.grade, term: s.term, subject: s.name, subjectId: s.id, lec: id.slice(s.id.length + 1), week: d.week || "직접 만든 세트", title: d.title || "새 세트",
+    return { off: off, part: d.part, sec: d.sec, at: d.at, col: d.col, id: id, grade: s.grade, term: s.term, subject: s.name, subjectId: s.id, lec: id.slice(s.id.length + 1), week: d.week || "직접 만든 세트", title: d.title || "새 세트",
       prof: d.prof || "", note: d.note || "", file: "", noImg: true, made: true, questions: d.questions || [] };
   }
   function edMeta(z) { const o = {}; ED_META.forEach(function (k) { o[k] = z[k]; }); return o; }
@@ -2361,7 +2364,7 @@
   function edDocBase(id) { return ED.docs.filter(function (x) { return x.id === id; })[0]; }
   function edDocList() {
     const one = function (o, d) {
-      edPick(o, d, ["title", "week", "prof", "kind", "label", "part", "sec"]); edUndash(o); o.del = d && d.del || 0; o.vis = edVis("doc:" + o.id); o.hidden = o.vis === "none";
+      edPick(o, d, ["title", "week", "prof", "kind", "label", "part", "sec", "at"]); edUndash(o); o.del = d && d.del || 0; o.vis = edVis("doc:" + o.id); o.hidden = o.vis === "none";
       if (d && d.up) { o.up = d.up; o.file = d.up.name; o.kb = d.up.kb; o.pages = d.up.pages; }
       return o;
     };
@@ -2853,7 +2856,7 @@
   const edUp = { list: [], pre: null, busy: false };
   function edSquash(s) { return String(s || "").replace(/Ⅰ/g, "I").replace(/Ⅱ/g, "II").replace(/[\s_\-–—:.,()]/g, "").toLowerCase(); }
   function edParse(name, pre) {
-    const p = pre || {}, base = name.replace(/\.[^.]+$/, ""), o = { sid: p.sid || (edUI.fsid === undefined ? edSid() : edUI.fsid), week: p.week || "", wk: p.wk || "", sec: p.sec || "", part: p.part, title: p.title || "", prof: p.prof || "", kind: "", label: "" };
+    const p = pre || {}, base = name.replace(/\.[^.]+$/, ""), o = { sid: p.sid || (edUI.fsid === undefined ? edSid() : edUI.fsid), week: p.week || "", wk: p.wk || "", sec: p.sec || "", at: p.at || "", part: p.part, title: p.title || "", prof: p.prof || "", kind: "", label: "" };
     let ps = base.split("_").map(function (x) { return x.trim(); }).filter(Boolean);
     const si = ps.findIndex(function (x) { return edSubjList().some(function (s) { return edSquash(s.name) === edSquash(x); }); });
     if (si >= 0) { if (!p.sid) o.sid = edSubjList().filter(function (s) { return edSquash(s.name) === edSquash(ps[si]); })[0].id; ps.splice(si, 1); }
@@ -2910,13 +2913,15 @@
       return '<div class="upf' + (u.done ? " done" : "") + '" data-u="' + u.id + '"><div class="upf-h"><b>' + esc(u.file.name) + '</b><span class="hint">' + sizeTxt(Math.max(1, Math.round(u.file.size / 1024))) + '</span><span class="ed-msg' + (u.bad ? " bad" : "") + '">' + esc(u.st) + "</span>" + (u.done || edUp.busy ? "" : '<button type="button" class="lnk" data-x="rm">빼기</button>') + '</div><div class="bar"' + (u.pct === undefined ? " hidden" : "") + '><i style="width:' + (u.pct || 0) + '%"></i></div>' +
         (u.done ? "" : '<div class="upf-g"><label>과목' + edSubjSel("sid", u.sid, "고르기") + '</label><label>주 차<input type="number" name="week" min="1" max="30" value="' + esc(u.week) + '"></label><label>종류' + edSel("kind", edKinds(), u.kind) + "</label>" + (u.kind === "etc" ? "<label>자료 이름" + edIn("label", u.label, "예: 필기, 과제 안내") + "</label>" : "") +
         '<label class="w2">제목' + edIn("title", u.title) + "</label><label>교수" + edIn("prof", u.prof) + "</label>" +
+        (u.sid && !u.to ? '<label class="w2">위치<select name="pl"><option value="">주 차에 맞춰</option>' + edPlaceOpts(u.sid, { sec: u.sec, week: u.wk, part: u.part, at: u.at }, true, false, true).h + "</select></label>" : "") +
         (c.length ? '<label class="w2">올리는 방법' + edSel("to", [["", "새 자료로 더하기"]].concat(c.map(function (d) { return [d.id, "지금 있는 '" + d.title + (d.label ? " " + d.label : "") + "' 파일 바꾸기"]; })), u.to) + "</label>" : "") + "</div>" + '<p class="hint" data-fn>받을 때 이름: ' + esc(edFname(u)) + "</p>") + "</div>";
     }).join("") + (wait.length ? '<div class="ed-row end"><button type="button" class="btn primary" data-x="go"' + (edUp.busy ? " disabled" : "") + ">" + (edUp.busy ? "올리는 중" : wait.length + "개 올리기") + "</button></div>" : "");
     const of = function (el) { const r = el.closest("[data-u]"); return r && edUp.list.filter(function (u) { return u.id === r.dataset.u; })[0]; };
     if (edUp.busy) Array.prototype.forEach.call(q.querySelectorAll("input,select"), function (x) { x.disabled = true; });
     q.oninput = function (e) { const u = of(e.target); if (!u) return; u[e.target.name] = e.target.value; u.touched = 1; e.target.closest("[data-u]").querySelector("[data-fn]").textContent = "받을 때 이름: " + edFname(u); };
     q.onchange = function (e) { const u = of(e.target); if (!u) return; const k = e.target.name; u[k] = e.target.value;
-      if (k === "to") edSetTo(u, u.to); else if (/^(sid|week|kind)$/.test(k)) { if (k !== "kind") u.part = undefined; edSetTo(u, edGuessTo(u)); }
+      if (k === "pl") { const v = u.pl ? JSON.parse(u.pl) : ["", "", "", ""]; u.sec = v[0]; u.wk = v[1]; u.part = v[2] || undefined; u.at = v[3]; }
+      if (k === "to") edSetTo(u, u.to); else if (/^(sid|week|kind)$/.test(k)) { if (k !== "kind") u.part = undefined; if (k === "sid") u.sec = u.at = u.wk = ""; edSetTo(u, edGuessTo(u)); }
       if (/^(sid|week|kind|to)$/.test(k)) edUpPaint(); };
     edOn(q, function (x, b, e) { e.stopPropagation(); if (x === "rm") { const u = of(b); edUp.list = edUp.list.filter(function (v) { return v !== u; }); edUpPaint(); } else if (x === "go") edUpGo(); });
   }
@@ -2930,7 +2935,7 @@
       try {
         const up = await edPutFile(u.file, edFname(u), function (p, t) { u.pct = p; u.st = t; edUpPaint(); }, u.sid);
         const old = u.to ? edData("doc:" + u.to) : null;
-        const wk = u.week ? u.week + "주차" : u.wk || "", prof = String(u.prof || "").trim(), title = String(u.title).trim();
+        const wk = u.sec && u.wk ? u.wk : u.week ? u.week + "주차" : u.wk || "", prof = String(u.prof || "").trim(), title = String(u.title).trim();
         if (u.to) {
           const base = edDocBase(u.to), o = Object.assign({}, old, { up: up });
           if (base) { if (title !== base.title) o.title = title; if (prof && prof !== base.prof) o.prof = prof; } else Object.assign(o, { title: title, prof: prof });
@@ -2938,7 +2943,7 @@
           if (old && old.up) edDropFile(old.up);
         } else {
           const o = { made: 1, subjectId: u.sid, week: wk, title: title, prof: prof, kind: u.kind, up: up };
-          if (u.sec) o.sec = u.sec; if (u.label) o.label = String(u.label).trim(); const pt = u.part || edPartOf(u); if (pt) o.part = pt;
+          if (u.sec) o.sec = u.sec; if (u.sec && u.at) o.at = u.at; if (u.label) o.label = String(u.label).trim(); const pt = u.part || !u.sec && edPartOf(u); if (pt) o.part = pt;
           await edSaveRow("doc:" + u.sid + "-F" + Date.now().toString(36).toUpperCase(), o);
         }
         u.done = true; u.pct = undefined; u.st = u.to ? "바꿨습니다." : "올렸습니다.";
@@ -2987,7 +2992,7 @@
     const f = edBox("자료 수정", '<div class="fcard"><div><b>' + esc(d.file || (d.src ? String(d.src).split("/").pop() : d.title)) + '</b><span class="hint">' + [d.pages ? d.pages + "쪽" : "", sizeTxt(d.kb)].filter(Boolean).join(", ") + '</span></div><div class="ed-row"><button type="button" class="btn sm" data-x="get">받아 보기</button><label class="btn sm">파일 바꾸기<input type="file" hidden></label>' + (base && r.up ? '<button type="button" class="lnk" data-x="orig">원래 파일로</button>' : "") + '</div><p class="hint" data-new></p></div>' +
       edFl("제목", edIn("title", d.title)) + edPlaceSel(d.subjectId, d, true) + '<div class="two">' + edFl("종류", edSel("kind", edKinds(), d.kind || "lecsupp")) + edFl("교수", edIn("prof", d.prof)) + "</div>" + edFl("자료 이름", edIn("label", d.label || ""), "종류 옆에 붙습니다.") + edVisSel("doc:" + id),
       async function (g) {
-        const msg = g.querySelector(".ed-msg"), E = g.elements, t = E.title.value.trim(), pl = edPlacePatch(edPlaceGet(g)); if (!t) throw new Error("제목을 적어 주세요.");
+        const msg = g.querySelector(".ed-msg"), E = g.elements, t = E.title.value.trim(), pl = edPlacePatch(edPlaceGet(g), "doc", d); if (!t) throw new Error("제목을 적어 주세요.");
         const up = pick ? await edPutFile(pick, pick.name, function (p, t) { msg.textContent = t; }, d.subjectId).catch(function (e) { throw new Error(edFileErr(e)); }) : null;
         const o = Object.assign({ title: t, prof: E.prof.value.trim(), label: E.label.value.trim() }, pl); if (E.kind.value !== (d.kind || "lecsupp")) o.kind = E.kind.value; if (up) o.up = up;
         await edPatch("doc", id, o, E.vis.value);
@@ -3409,8 +3414,8 @@
     secs.forEach(function (s) { at[s.id] = s; });
     const row = function (sec, key, x) { let r = sec.rows.filter(function (y) { return y.key === key; })[0]; if (!r) { r = { key: key, sec: sec.id, week: x.week || "", part: x.part || "", z: [], d: [] }; sec.rows.push(r); } return r; };
     const wkey = function (x) { return (x.week || "") + (x.part ? "#" + x.part : ""); };
-    edSetsOf(sid).filter(function (z) { return !z.del; }).forEach(function (z) { const s = secOf(z); row(at[s], s === "exam" || s === "kj" ? z.base || z.id : wkey(z), z).z.push(z); });
-    edDocs().filter(function (d) { return d.subjectId === sid; }).forEach(function (d) { row(at[secOf(d, true)], wkey(d), d).d.push(d); });
+    edSetsOf(sid).filter(function (z) { return !z.del; }).forEach(function (z) { const s = secOf(z); row(at[s], s === "exam" || s === "kj" ? secKey(z) : wkey(z), z).z.push(z); });
+    edDocs().filter(function (d) { return d.subjectId === sid; }).forEach(function (d) { const s = at[secOf(d, true)]; row(s, s.id !== "exam" && s.id !== "kj" ? wkey(d) : s.rows.some(function (r) { return r.key === d.at && r.z.length; }) ? d.at : "", d).d.push(d); });
     (layOf(sid).weeks || []).forEach(function (w) { const k = wkey(w); if (!at.wk.rows.some(function (r) { return r.key === k; })) { const r = row(at.wk, k, w); r.empty = true; r.title = w.t; r.prof = w.p; } });
     secs.forEach(function (s) {
       s.rows.forEach(function (r) {
@@ -3418,10 +3423,10 @@
         r.topics = rowTopics(r.z);
         const l = r.d.filter(function (d) { return d.kind === "lecture"; })[0], one = l || r.z[0] || r.d[0];
         if (one) { r.title = l ? l.title : r.topics.length ? r.topics.join(", ") : one.title; r.prof = String(one.prof || ""); }
-        if (s.id === "exam") r.label = String(r.z[0].title).replace(/ \(Claude 보완\)$/, ""); else if (s.id === "kj") r.label = r.z[0].unit; else r.label = r.week;
+        const hd = (s.id === "exam" || s.id === "kj") && r.z.length ? secHead(r.z, r.key) : null;
+        r.label = hd ? secLabel(s.id, hd) : s.id === "exam" || s.id === "kj" ? "" : r.week; r.rank = hd ? secRank(s.id, hd) : -1e9;
       });
-      if (s.id === "exam") s.rows.sort(function (a, b) { return examRank(b.z[0]) - examRank(a.z[0]); });
-      else if (s.id === "kj") s.rows.sort(function (a, b) { return a.z[0].ord - b.z[0].ord; });
+      if (s.id === "exam" || s.id === "kj") s.rows.sort(function (a, b) { return a.rank - b.rank; });
       else s.rows.sort(function (a, b) { return (weekNum(a) || 999) - (weekNum(b) || 999); });
     });
     return secs;
@@ -3444,7 +3449,7 @@
     secs.forEach(function (s) {
       if (!s.rows.length && !s.own && s.id !== "wk") return;
       const si = R.push({ sec: s.id, week: "", part: "", z: [], d: [] }) - 1;
-      h += '<div class="hd"><h2>' + esc(s.name) + "</h2>" + (s.own ? add("up", si, "자료 올리기") + add("addset", si, "세트 만들기") : "") + (on ? "" : '<button type="button" class="lnk" data-x="pickon">여러 개 고르기</button>') + "</div>"; on = true;
+      h += '<div class="hd"><h2>' + esc(s.name) + "</h2>" + (s.id !== "wk" ? add("up", si, "자료 올리기") + add("addset", si, "세트 만들기") : "") + (on ? "" : '<button type="button" class="lnk" data-x="pickon">여러 개 고르기</button>') + "</div>"; on = true;
       if (!s.rows.length) { h += '<p class="empty">' + (s.id === "wk" ? "아직 주 차가 없습니다." : "비어 있습니다. 세트나 자료의 수정에서 위치를 여기로 고르면 옮겨집니다.") + "</p>"; return; }
       if (s.id === "wk") {
         h += '<table class="t wk aw"><thead><tr><th>주 차</th><th>강의</th><th>자료</th><th>연습 문제</th><th>기출</th></tr></thead><tbody>' + s.rows.map(function (r) {
@@ -3455,9 +3460,8 @@
         }).join("") + "</tbody></table>";
         return;
       }
-      const named = s.id !== "exam" && s.id !== "kj";
       h += '<table class="t rng aw2"><tbody>' + s.rows.map(function (r) {
-        const i = R.push(r) - 1;
+        const i = R.push(r) - 1, named = s.id !== "exam" && s.id !== "kj";
         return '<tr data-drop="' + i + '"><td class="rn">' + esc(koWeek(r.label || "")) + (named && !pick ? '<span class="ac"><button type="button" class="lnk" data-x="row" data-i="' + i + '">수정</button><button type="button" class="lnk" data-x="delrow" data-i="' + i + '">삭제</button></span>' : "") + '</td><td><div class="ic2">' +
           r.d.map(function (d) { return dl(d, true); }).join("") + r.z.map(function (z) { return zl(z, named ? z.lab || z.title : z.lab || z.ver || "기출"); }).join("") + "</div></td></tr>";
       }).join("") + "</tbody></table>";
@@ -3528,26 +3532,34 @@
     }, done, "지웠습니다.");
   }
 
-  function edPlaceSel(sid, x, doc, both) {
-    const secs = edGroups(sid), cur = x && secOf(x, doc), V = function (a) { return esc(JSON.stringify(a)); }; let hit = false;
+  function edPlaceOpts(sid, x, doc, both, up) {
+    const secs = edGroups(sid), cur = x && (up ? x.sec : secOf(x, doc)), V = function (a) { return esc(JSON.stringify(a)); }, S = ED.subj[sid]; let hit = false;
+    const fix = function (s) { return s === "exam" || s === "kj"; };
+    const key = !x || !fix(cur) ? "" : doc ? (secs.some(function (s) { return s.id === cur && s.rows.some(function (r) { return r.key === x.at; }); }) ? x.at : "") : secKey(x) || ".";
     const opt = function (a, name) {
-      const on = !hit && !!x && a[0] === cur && (cur === "exam" || cur === "kj" || (a[1] === (x.week || "") && a[2] === (x.part || ""))); if (on) hit = true;
+      const on = !hit && !!x && a[0] === cur && (fix(cur) ? a[3] === key : a[1] === (x.week || "") && a[2] === (x.part || "")); if (on) hit = true;
       return '<option value="' + V(a) + '"' + (on ? " selected" : "") + ">" + esc(koWeek(name)) + "</option>";
     };
     const h = secs.map(function (s) {
       let o = "";
-      if (s.id === "kj") { if (cur !== "kj") return ""; o = opt(["kj", "", ""], x.unit); }
-      else if (s.id === "exam") { if (doc || both) return ""; o = opt(["exam", "", ""], s.name); }
-      else if (s.id === "doc") { if (!doc || both) return ""; o = opt(["doc", "", ""], "주 차 없음"); s.rows.filter(function (r) { return r.week; }).forEach(function (r) { o += opt(["doc", r.week, r.part], r.week); }); }
-      else if (s.id === "rng" && (doc || both)) return "";
-      else {
-        s.rows.forEach(function (r) { if (s.id === "wk" || r.week) o += opt([s.id, r.week, r.part], s.id === "wk" ? r.week + " " + (r.title || "") : r.week); });
-        if (s.id !== "wk") o += opt([s.id, "", ""], "줄 이름 없음");
-        o += '<option value="' + V([s.id, "*", ""]) + '">' + (s.id === "wk" ? "새 주 차" : "새 줄") + "</option>";
+      if (up && s.id === "wk") return "";
+      if (fix(s.id)) {
+        o = opt([s.id, "", "", doc && !both ? "" : "."], both ? "따로" : doc ? "맨 위에 따로" : "새 줄");
+        s.rows.forEach(function (r) { if (r.key) o += opt([s.id, "", "", r.key], r.label); });
+      } else {
+        const ws = s.rows.filter(function (r) { return s.id === "wk" || r.week; }).map(function (r) { return [r.week, r.part, s.id === "wk" ? r.week + " " + (r.title || "") : r.week]; });
+        if (s.id === "rng") (S.mixRanges || []).forEach(function (r) { const n = rangeName(r); if (!ws.some(function (w) { return w[0] === n; })) ws.push([n, "", n]); });
+        ws.forEach(function (w) { o += opt([s.id, w[0], w[1], ""], w[2]); });
+        if (s.id !== "wk") o += opt([s.id, "", "", ""], "줄 이름 없음");
+        if (!up) o += '<option value="' + V([s.id, "*", "", ""]) + '">' + (s.id === "wk" ? "새 주 차" : "새 줄") + "</option>";
       }
       return '<optgroup label="' + esc(koWeek(s.name)) + '">' + o + "</optgroup>";
     }).join("");
-    return edFl("위치", '<select name="place">' + (x && hit ? "" : '<option value="" selected>고르기</option>') + h + '</select><input name="pw" class="pw" hidden>');
+    return { h: h, hit: hit };
+  }
+  function edPlaceSel(sid, x, doc, both) {
+    const p = edPlaceOpts(sid, x, doc, both);
+    return edFl("위치", '<select name="place">' + (x && p.hit ? "" : '<option value="" selected>고르기</option>') + p.h + '</select><input name="pw" class="pw" hidden>');
   }
   function edPlaceWire(f) {
     const s = f.elements.place, i = f.elements.pw;
@@ -3559,16 +3571,24 @@
     if (!s.value) { if (need) throw new Error("위치를 골라 주세요."); return null; }
     if (!need && d && d.value === s.value) return null;
     const v = JSON.parse(s.value);
-    if (v[1] !== "*") return { sec: v[0], week: v[1], part: v[2] };
+    if (v[1] !== "*") return { sec: v[0], week: v[1], part: v[2], at: v[3] || "" };
     const t = f.elements.pw.value.trim();
-    if (v[0] !== "wk") { if (!t) throw new Error("줄 이름을 적어 주세요."); return { sec: v[0], week: t, part: "" }; }
+    if (v[0] !== "wk") { if (!t) throw new Error("줄 이름을 적어 주세요."); return { sec: v[0], week: t, part: "", at: "" }; }
     const n = +(t.match(/^(\d{1,2})\s*(주\s*차)?$/) || [])[1]; if (!n) throw new Error("주 차를 숫자로 적어 주세요.");
-    return { sec: "wk", week: n + "주차", part: "" };
+    return { sec: "wk", week: n + "주차", part: "", at: "" };
   }
-  function edPlacePatch(p) { return !p ? {} : p.sec === "exam" || p.sec === "kj" ? { sec: p.sec } : p; }
+  function edPlacePatch(p, k, x) {
+    if (!p) return {};
+    if (p.sec !== "exam" && p.sec !== "kj") return { sec: p.sec, week: p.week, part: p.part, at: "" };
+    const o = { sec: p.sec, at: p.at }, home = k === "set" ? x.base || x.id : "";
+    if (o.at === ".") o.at = k === "set" ? x.id : "";
+    if (o.at === home) o.at = "";
+    if (k === "doc" && !weekNum(x)) { o.week = ""; o.part = ""; }
+    return o;
+  }
   function edMoveBox(sid, l, done) {
     const doc = l.some(function (p) { return p[0] === "doc"; }), set = l.some(function (p) { return p[0] === "set"; });
-    const f = edBox(l.length + "개 옮기기", edPlaceSel(sid, null, doc, doc && set), async function (g) { const p = edPlacePatch(edPlaceGet(g, true)); for (const x of l) await edPatch(x[0], x[1], p); }, done, { ok: "옮기기" });
+    const f = edBox(l.length + "개 옮기기", edPlaceSel(sid, null, doc, doc && set), async function (g) { const p = edPlaceGet(g, true); for (const x of l) await edPatch(x[0], x[1], edPlacePatch(p, x[0], edItem(x[0], x[1]))); }, done, { ok: "옮기기" });
     edPlaceWire(f);
   }
 
@@ -3657,11 +3677,11 @@
   }
 
   function edNewSet(sid, r, col) {
-    const x = r ? { subjectId: sid, sec: r.sec, week: r.week, part: r.part } : null;
+    const x = r ? { subjectId: sid, sec: r.sec, week: r.week, part: r.part, at: "" } : null;
     const f = edBox("새 세트", edFl("제목", edIn("title", r && r.sec === "wk" && r.title ? r.title + " " + (r.z.filter(function (z) { return exCol(z) === (col === "ex"); }).length + 1) + "회" : "")) + edPlaceSel(sid, x, false) + '<div class="two">' + edFl("교수", edIn("prof", r && r.prof || "")) + edFl("주 차 줄의 칸", edSel("col", [["pr", "연습 문제"], ["ex", "기출"]], col || "pr")) + "</div>", async function (f) {
       const t = f.elements.title.value.trim(); if (!t) throw new Error("제목을 적어 주세요.");
-      const p = edPlaceGet(f) || (x ? { sec: x.sec, week: x.week, part: x.part } : { sec: "", week: "", part: "" }), nid = sid + "-U" + Date.now().toString(36).toUpperCase(), o = { subjectId: sid, title: t, week: p.week, prof: f.elements.prof.value.trim(), questions: [] };
-      if (p.sec) o.sec = p.sec; if (p.part) o.part = p.part; if (f.elements.col.value === "ex") o.col = "ex";
+      const p = edPlaceGet(f) || (x ? { sec: x.sec, week: x.week, part: x.part, at: "" } : { sec: "", week: "", part: "", at: "" }), nid = sid + "-U" + Date.now().toString(36).toUpperCase(), o = { subjectId: sid, title: t, week: p.week, prof: f.elements.prof.value.trim(), questions: [] };
+      if (p.sec) o.sec = p.sec; if (p.part) o.part = p.part; if (p.at && p.at !== ".") o.at = p.at; if (f.elements.col.value === "ex") o.col = "ex";
       await edSaveRow("new:" + nid, o);
       return nid;
     }, function (nid) { edSetView(nid); }, { ok: "만들기" });
@@ -3676,7 +3696,7 @@
         const E = g.elements, o = { prof: E.prof.value.trim(), note: E.note.value.trim(), lab: E.lab.value.trim() };
         if (!E.title.value.trim()) throw new Error("제목을 적어 주세요."); o.title = E.title.value.trim();
         if (E.col && E.col.value !== col) o.col = E.col.value;
-        return edPatch("set", id, Object.assign(o, edPlacePatch(edPlaceGet(g))), E.vis.value);
+        return edPatch("set", id, Object.assign(o, edPlacePatch(edPlaceGet(g), "set", z)), E.vis.value);
       }, done, { foot: '<button type="button" class="lnk bad" data-x="rm">세트 삭제</button>' });
     edPlaceWire(f);
     edOn(f, function (x, b) {
@@ -3686,10 +3706,10 @@
     });
   }
 
-  function edPreOf(sid, r) { return !r ? { sid: sid } : { sid: sid, sec: r.sec === "wk" || r.sec === "doc" ? "" : r.sec, week: r.sec === "wk" ? String(weekNum(r) || "") : "", wk: r.sec === "wk" ? "" : r.week, part: r.part, title: r.sec === "wk" ? r.title || "" : "", prof: r.sec === "wk" ? r.prof || "" : "" }; }
+  function edPreOf(sid, r) { return !r ? { sid: sid } : { sid: sid, sec: r.sec === "wk" ? "" : r.sec, at: r.sec === "exam" || r.sec === "kj" ? r.key || "" : "", name: r.sec === "wk" ? "" : [secList(sid).filter(function (s) { return s.id === r.sec; })[0].name, r.label].filter(Boolean).join(" "), week: r.sec === "wk" ? String(weekNum(r) || "") : "", wk: /^(wk|exam|kj)$/.test(r.sec) ? "" : r.week, part: r.part, title: r.sec === "wk" ? r.title || "" : "", prof: r.sec === "wk" ? r.prof || "" : "" }; }
   function edUpBox(pre, done, files) {
     edUp.list = []; edUp.pre = pre;
-    const s = ED.subj[pre.sid], where = s.name + (pre.week ? " " + pre.week + "주 차" : pre.wk ? " " + pre.wk : "") + (pre.title ? " " + pre.title : "");
+    const s = ED.subj[pre.sid], where = s.name + (pre.week ? " " + pre.week + "주 차" : pre.name ? " " + pre.name : "") + (pre.title ? " " + pre.title : "");
     const f = edBox("자료 올리기", '<p class="ed-src">' + esc(koWeek(where)) + '</p><label class="drop"><input type="file" multiple><b>파일을 끌어다 놓거나 눌러서 고르세요</b><span>한 파일에 300MB까지</span></label><div id="edQ"></div>', function () {
       if (!edUp.list.length) throw new Error("올릴 파일을 골라 주세요.");
       return edUpGo().then(function (n) { edUp.pre = null; if (n) throw new Error(n + "개를 올리지 못했습니다."); });
