@@ -921,7 +921,7 @@ main.lbw { max-width: 1320px; }
 .ed input[type=color] { width: 44px; height: 30px; padding: 2px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); cursor: pointer; }
 .ed input[type=date] { width: 160px; height: auto; }
 .ed label.btn { cursor: pointer; }
-.fl { margin: 0 0 18px; min-width: 0; }
+.fl { margin: 0 0 18px; min-width: 0; } .edbox .fl, .adm .fl { white-space: normal; }
 .fl > .k, .adm .k { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
 .fl > input:not([type]), .fl > input[type=number], .fl > select { width: 100%; }
 .fl > .hint, .ed .hint { margin: 5px 0 0; }
@@ -1049,7 +1049,7 @@ table.vis .hint{display:block}
 .adm .hd .lnk { margin-left: 12px; } .adm td.acts .lnk + .lnk { margin-left: 10px; }
 tr.drop-on { background: var(--accent-soft); outline: 1.5px dashed var(--accent); outline-offset: -2px; }
 .edbox.wide { width: min(680px, 100%); } .edbox [data-x=go] { display: none; }
-.edbox .pw { margin-top: 6px; } .ordl { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line-2); }
+.edbox .pw { width: 100%; margin-top: 6px; } .edbox .pw:not([hidden]) { display: block; } .ordl { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line-2); }
 .ordl .oi { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; font-size: 13.5px; color: var(--ink); } .ordl .oi input { flex: 1; min-width: 0; } .ordl .btn { padding: 2px 8px; font-size: 11px; }
 .ords { margin-bottom: 14px; } .impf { margin: 0 0 14px; } .edbox .drop { margin-top: 12px; } .adm .hd .lnk { align-self: center; line-height: 1.6; } .adm .hd .lnk.add { margin-top: 0; } .edq .tag + .tag { margin-left: 5px; } .imp .bad { color: var(--bad); } .imp td { font-size: 13px; }
 @media (max-width: 760px) {

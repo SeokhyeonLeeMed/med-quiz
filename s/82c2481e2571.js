@@ -3,7 +3,7 @@
   const imgCache = {}, docCache = {};
   let aesKey = null, nameKey = null, fileBase = [], ups = [];
   const locks = {};
-  let pubKeys = {}, owner = false;
+  let pubKeys = {}, owner = false, master = null;
   function sidOf(s) { return String(s).split(/[-#\/]/)[0]; }
   function lockOfPath(p) {
     const i = p.indexOf("/"), h = p.slice(0, i), r = p.slice(i + 1);
@@ -25,8 +25,10 @@
   }
   window.QUIZ_VIS = {
     locked: function (sid) { return !!locks[sid]; }, key: function (sid) { return locks[sid] ? locks[sid].raw : null; },
-    open: function (sid) { return !locks[sid] || !!pubKeys[sid]; }
+    open: function (sid) { return !locks[sid] || !!pubKeys[sid]; },
+    make: async function (sid) { if (locks[sid] || !master) return !!locks[sid]; await madeLock(sid, await sign(master, "subject " + sid)); return true; }
   };
+  async function madeLock(sid, raw) { locks[sid] = { key: await importKey(raw), raw: b64e(raw), nameKey: nameKey, ups: [] }; }
   window.QUIZ_ROW = {
     seal: async function (id, data, sid) {
       const l = data === null || String(id).indexOf("subj:") === 0 ? null : locks[sid || data.subjectId || sidOf(String(id).slice(String(id).indexOf(":") + 1))];
@@ -144,11 +146,15 @@
       const shut = function (x) { return !!x && (x.vis ? x.vis !== "all" : !!x.hide); };
       if (mk) {
         const raw = b64d(mk), o = (await openBundle(raw, await fetchBuf("e.bin", true))).data;
-        owner = true; d.changes = o.changes;
+        owner = true; master = raw; d.changes = o.changes;
         for (const s of o.sids) keys[s] = await sign(raw, "subject " + s);
       } else {
         Object.keys(pubKeys).forEach(function (s) { keys[s] = b64d(pubKeys[s]); });
         ed.rows.forEach(function (x) { if (x.id.indexOf("subj:") || !x.data) return; const s = x.id.slice(5); if (shut(x.data)) delete keys[s]; else if (x.data.k) keys[s] = b64d(x.data.k); });
+      }
+      for (const x of ed.rows) if (x.id.indexOf("subj:") === 0 && x.data && x.data.made) {
+        const s = x.id.slice(5), k = master ? await sign(master, "subject " + s) : keys[s]; delete keys[s];
+        if (k) await madeLock(s, k);
       }
       const sids = Object.keys(keys), ps = await Promise.all(sids.map(function (s) { return openLock(s, keys[s]); }));
       ps.forEach(function (p, i) { if (p) merge(d, p, sids[i]); });

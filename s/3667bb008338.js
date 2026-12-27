@@ -23,6 +23,7 @@
     if (/banned|탈퇴한 계정/i.test(m)) return "탈퇴한 계정입니다.";
     if (/weak-password|at least 6|Password should be/i.test(m)) return "비밀번호가 너무 짧습니다(8자 이상).";
     if (/requires-recent-login/i.test(m)) return "보안을 위해 다시 로그인한 뒤 바꿔 주세요.";
+    if (/schema cache/i.test(m)) return "지금은 쓸 수 없는 기능입니다. 관리자에게 직접 알려 주세요.";
     if (/network|Failed to fetch/i.test(m)) return "네트워크 오류입니다. 잠시 뒤 다시 시도하세요.";
     if (/too-many-requests|rate limit/i.test(m)) return "시도가 너무 많습니다. 잠시 뒤 다시 시도하세요.";
     return m || "알 수 없는 오류";
@@ -366,6 +367,7 @@
       async filePart(p) { const s = (db().parts || {})[p]; if (!s) throw new Error("파일 없음"); return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); },
       async logPrint(e) { const d = db(); d.logs.unshift(Object.assign({ loginId: prof.loginId, name: prof.name, at: new Date().toISOString() }, e)); put(d); },
       async requestHelp(kind, id, name, contact) {
+        if (localStorage.getItem("mq_mock_noreq")) throw { code: "PGRST202", message: "Could not find the function public.request_account_help in the schema cache" };
         const d = db(); d.reqs = d.reqs || [];
         d.reqs.unshift({ id: String(Date.now()) + d.reqs.length, kind: kind, loginId: kind === "pw" ? String(id || "").toLowerCase() : null, name: name, contact: contact, at: new Date().toISOString() });
         put(d);
@@ -389,7 +391,7 @@
         async filePut(p, u8) { const d = db(); if (localStorage.getItem("mq_mock_nobucket")) throw new Error("Bucket not found"); let s = ""; u8.forEach((x) => { s += String.fromCharCode(x); }); (d.parts = d.parts || {})[p] = btoa(s); put(d); },
         async fileDel(ps) { const d = db(); ps.forEach((p) => { delete (d.parts || {})[p]; }); put(d); },
         async editLog() { return db().elog || []; },
-        async listRequests() { return (db().reqs || []).filter((r) => !r.handled); },
+        async listRequests() { if (localStorage.getItem("mq_mock_noreq")) throw { code: "PGRST205", message: "Could not find the table 'public.account_requests' in the schema cache" }; return (db().reqs || []).filter((r) => !r.handled); },
         async makeResetCode(reqId) {
           const d = db(), r = (d.reqs || []).find((x) => x.id === reqId);
           const u = r && Object.values(d.users).find((x) => x.loginId === r.loginId && !x.withdrawn);
